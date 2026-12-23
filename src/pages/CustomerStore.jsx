@@ -91,6 +91,23 @@ function getBuyerStockStatus(stock) {
   };
 }
 
+function getBuyUnitOptions(product) {
+  if (!product) return [];
+  const dozenSize =
+    product.stockUnit === 'dozen' && Number(product.unitsPerPack) > 1
+      ? Number(product.unitsPerPack)
+      : 12;
+  const caseSize =
+    product.stockUnit === 'case' && Number(product.unitsPerPack) > 1
+      ? Number(product.unitsPerPack)
+      : 24;
+  return [
+    { key: 'piece', label: 'រាយ', subLabel: '១ រាយ', multiplier: 1 },
+    { key: 'dozen', label: 'ឡូ', subLabel: `${dozenSize} រាយ`, multiplier: dozenSize },
+    { key: 'case', label: 'កេស', subLabel: `${caseSize} រាយ`, multiplier: caseSize },
+  ];
+}
+
 export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHome }) {
   const [hashKeys, setHashKeys] = useState(parseHashKeys);
   const [shopMeta, setShopMeta] = useState(null); // { id, slug, publicKeyJwk }
@@ -129,6 +146,7 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
   // Modals / Drawers
   const [activeProduct, setActiveProduct] = useState(null);
   const [selectedVariant, setSelectedVariant] = useState('');
+  const [selectedBuyUnit, setSelectedBuyUnit] = useState('piece');
   const [modalQty, setModalQty] = useState(1);
 
   const [cartOpen, setCartOpen] = useState(false);
@@ -480,11 +498,21 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
   const openProductModal = (product) => {
     setActiveProduct(product);
     setSelectedVariant(product.variants?.[0] || 'ស្តង់ដារ');
+    setSelectedBuyUnit('piece');
     setModalQty(1);
   };
 
-  const addToCart = (product, variant, qty = 1) => {
-    const chosenVariant = variant || product.variants?.[0] || 'ស្តង់ដារ';
+  const addToCart = (product, variant, qty = 1, buyUnitOpt = null) => {
+    const multiplier = buyUnitOpt?.multiplier || 1;
+    const unitPrice = Number((product.price * multiplier).toFixed(4));
+    const chosenVariant = buyUnitOpt
+      ? buyUnitOpt.key === 'piece'
+        ? variant && variant !== 'ស្តង់ដារ'
+          ? `${variant} (រាយ)`
+          : 'រាយ'
+        : `${buyUnitOpt.label} (${buyUnitOpt.subLabel})`
+      : variant || product.variants?.[0] || 'ស្តង់ដារ';
+
     setCart((prev) => {
       const idx = prev.findIndex(
         (i) => i.productId === product.id && i.variant === chosenVariant
@@ -500,13 +528,16 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
           productId: product.id,
           title: product.title,
           variant: chosenVariant,
-          price: product.price,
+          price: unitPrice,
+          unitMultiplier: multiplier,
           image: product.image,
           quantity: qty,
         },
       ];
     });
-    showToast(`បានបន្ថែម "${product.title}" ទៅក្នុងកន្ត្រក`);
+    showToast(
+      `បានបន្ថែម "${product.title}" (${buyUnitOpt ? buyUnitOpt.label : 'រាយ'}) ទៅក្នុងកន្ត្រក`
+    );
   };
 
   const updateCartQty = (productId, variant, delta) => {
@@ -596,7 +627,8 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
       const productUpdates = [];
       const qtyByProduct = {};
       for (const c of cart) {
-        qtyByProduct[c.productId] = (qtyByProduct[c.productId] || 0) + c.quantity;
+        const retailUnits = c.quantity * (c.unitMultiplier || 1);
+        qtyByProduct[c.productId] = (qtyByProduct[c.productId] || 0) + retailUnits;
       }
       for (const [prodId, qty] of Object.entries(qtyByProduct)) {
         const prod = products.find((p) => p.id === prodId);
@@ -1064,95 +1096,180 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
                     {activeProduct.subtitle}
                   </p>
 
-                  <div className="mt-4 bg-orange-50/70 rounded-2xl p-3 border border-orange-100">
-                    <div className="text-2xl font-extrabold text-[#FF5000]">
-                      {formatUSD(activeProduct.price)}
-                    </div>
-                    <div className="text-xs font-bold text-stone-600 flex flex-wrap items-center gap-2 mt-1">
-                      <span>≈ {formatKHR(activeProduct.price)}</span>
-                      <span>·</span>
-                      {(() => {
-                        const s = getBuyerStockStatus(activeProduct.stock);
-                        return (
-                          <span
-                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold border ${s.cls}`}
-                          >
-                            <span className={`w-1.5 h-1.5 rounded-full ${s.dot}`} />
-                            {s.label}
+                  {(() => {
+                    const buyUnits = getBuyUnitOptions(activeProduct);
+                    const currentOpt =
+                      buyUnits.find((u) => u.key === selectedBuyUnit) ||
+                      buyUnits[0];
+                    const activeUnitPrice =
+                      activeProduct.price * (currentOpt?.multiplier || 1);
+                    const totalModalPrice = activeUnitPrice * modalQty;
+                    const stockStatus = getBuyerStockStatus(activeProduct.stock);
+                    const hasVariants =
+                      (activeProduct.variants || []).length > 1 ||
+                      (activeProduct.variants?.[0] &&
+                        activeProduct.variants[0] !== 'ស្តង់ដារ');
+                    const cannotBuySelectedPack =
+                      Number(activeProduct.stock || 0) <= 0 ||
+                      Number(activeProduct.stock || 0) <
+                        (currentOpt?.multiplier || 1);
+
+                    return (
+                      <>
+                        <div className="mt-4 bg-orange-50/70 rounded-2xl p-3 border border-orange-100">
+                          <div className="flex items-baseline justify-between gap-2">
+                            <div className="text-2xl font-extrabold text-[#FF5000]">
+                              {formatUSD(activeUnitPrice)}
+                              <span className="text-xs font-bold text-stone-500 ml-1">
+                                / {currentOpt.label}
+                              </span>
+                            </div>
+                            {modalQty > 1 && (
+                              <div className="text-xs font-extrabold text-stone-800">
+                                សរុប {formatUSD(totalModalPrice)}
+                              </div>
+                            )}
+                          </div>
+                          <div className="text-xs font-bold text-stone-600 flex flex-wrap items-center gap-2 mt-1">
+                            <span>≈ {formatKHR(activeUnitPrice)}</span>
+                            <span>·</span>
+                            <span
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold border ${stockStatus.cls}`}
+                            >
+                              <span
+                                className={`w-1.5 h-1.5 rounded-full ${stockStatus.dot}`}
+                              />
+                              {stockStatus.label}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="mt-4">
+                          <div className="text-xs font-bold text-stone-700 mb-2">
+                            ជ្រើសរើសទម្រង់ទិញ (កេស / ឡូ / រាយ):
+                          </div>
+                          <div className="grid grid-cols-3 gap-2">
+                            {buyUnits.map((opt) => {
+                              const active = selectedBuyUnit === opt.key;
+                              const notEnough =
+                                Number(activeProduct.stock || 0) < opt.multiplier;
+                              return (
+                                <button
+                                  key={opt.key}
+                                  type="button"
+                                  disabled={notEnough}
+                                  onClick={() => setSelectedBuyUnit(opt.key)}
+                                  className={`py-2 px-2.5 rounded-xl text-center border transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                                    active
+                                      ? 'bg-[#FF5000] text-white border-[#FF5000] shadow-xs'
+                                      : 'bg-white text-stone-800 border-stone-200 hover:border-orange-300'
+                                  }`}
+                                >
+                                  <div className="text-xs font-extrabold">
+                                    {opt.label}
+                                  </div>
+                                  <div
+                                    className={`text-[10px] font-semibold mt-0.5 ${
+                                      active ? 'text-orange-100' : 'text-stone-500'
+                                    }`}
+                                  >
+                                    {notEnough ? 'ស្តុកមិនគ្រប់' : opt.subLabel}
+                                  </div>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        {hasVariants && (
+                          <div className="mt-3">
+                            <div className="text-xs font-bold text-stone-700 mb-1.5">
+                              ជ្រើសរើសប្រភេទ:
+                            </div>
+                            <div className="flex flex-wrap gap-2">
+                              {activeProduct.variants.map((v) => (
+                                <button
+                                  key={v}
+                                  type="button"
+                                  onClick={() => setSelectedVariant(v)}
+                                  className={`px-3 py-1.5 rounded-xl text-xs font-bold border cursor-pointer ${
+                                    selectedVariant === v
+                                      ? 'bg-stone-900 text-white border-stone-900'
+                                      : 'bg-white text-stone-700 border-stone-200'
+                                  }`}
+                                >
+                                  {v}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
+                        <div className="mt-4 flex items-center justify-between">
+                          <span className="text-xs font-bold text-stone-700">
+                            ចំនួន ({currentOpt.label}):
                           </span>
-                        );
-                      })()}
-                    </div>
-                  </div>
+                          <div className="inline-flex items-center rounded-xl border border-stone-200 bg-stone-50">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setModalQty((q) => Math.max(1, q - 1))
+                              }
+                              className="p-2 cursor-pointer"
+                            >
+                              <Minus className="w-3.5 h-3.5" />
+                            </button>
+                            <span className="px-3 text-sm font-extrabold">
+                              {modalQty}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setModalQty((q) => q + 1)}
+                              className="p-2 cursor-pointer"
+                            >
+                              <Plus className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
 
-                  <div className="mt-4">
-                    <div className="text-xs font-bold text-stone-700 mb-2">
-                      ជ្រើសរើសប្រភេទ:
-                    </div>
-                    <div className="flex flex-wrap gap-2">
-                      {(activeProduct.variants || ['ស្តង់ដារ']).map((v) => (
-                        <button
-                          key={v}
-                          type="button"
-                          onClick={() => setSelectedVariant(v)}
-                          className={`px-3 py-1.5 rounded-xl text-xs font-bold border cursor-pointer ${
-                            selectedVariant === v
-                              ? 'bg-[#FF5000] text-white border-[#FF5000]'
-                              : 'bg-white text-stone-700 border-stone-200'
-                          }`}
-                        >
-                          {v}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="mt-4 flex items-center justify-between">
-                    <span className="text-xs font-bold text-stone-700">ចំនួន:</span>
-                    <div className="inline-flex items-center rounded-xl border border-stone-200 bg-stone-50">
-                      <button
-                        type="button"
-                        onClick={() => setModalQty((q) => Math.max(1, q - 1))}
-                        className="p-2 cursor-pointer"
-                      >
-                        <Minus className="w-3.5 h-3.5" />
-                      </button>
-                      <span className="px-3 text-sm font-extrabold">{modalQty}</span>
-                      <button
-                        type="button"
-                        onClick={() => setModalQty((q) => q + 1)}
-                        className="p-2 cursor-pointer"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="mt-6 grid grid-cols-2 gap-2.5">
-                  <button
-                    type="button"
-                    disabled={activeProduct.stock <= 0}
-                    onClick={() => {
-                      addToCart(activeProduct, selectedVariant, modalQty);
-                      setActiveProduct(null);
-                    }}
-                    className="py-2.5 px-3 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-900 text-xs sm:text-sm font-extrabold cursor-pointer disabled:opacity-40"
-                  >
-                    + ចូលកន្ត្រក
-                  </button>
-                  <button
-                    type="button"
-                    disabled={activeProduct.stock <= 0}
-                    onClick={() => {
-                      addToCart(activeProduct, selectedVariant, modalQty);
-                      setActiveProduct(null);
-                      setCheckoutOpen(true);
-                    }}
-                    className="py-2.5 px-3 rounded-xl bg-gradient-to-r from-[#FF5000] to-[#EA580C] text-white text-xs sm:text-sm font-extrabold shadow cursor-pointer disabled:opacity-40"
-                  >
-                    ទិញភ្លាម
-                  </button>
+                        <div className="mt-6 grid grid-cols-2 gap-2.5">
+                          <button
+                            type="button"
+                            disabled={cannotBuySelectedPack}
+                            onClick={() => {
+                              addToCart(
+                                activeProduct,
+                                selectedVariant,
+                                modalQty,
+                                currentOpt
+                              );
+                              setActiveProduct(null);
+                            }}
+                            className="py-2.5 px-3 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-900 text-xs sm:text-sm font-extrabold cursor-pointer disabled:opacity-40"
+                          >
+                            + ចូលកន្ត្រក
+                          </button>
+                          <button
+                            type="button"
+                            disabled={cannotBuySelectedPack}
+                            onClick={() => {
+                              addToCart(
+                                activeProduct,
+                                selectedVariant,
+                                modalQty,
+                                currentOpt
+                              );
+                              setActiveProduct(null);
+                              setCheckoutOpen(true);
+                            }}
+                            className="py-2.5 px-3 rounded-xl bg-gradient-to-r from-[#FF5000] to-[#EA580C] text-white text-xs sm:text-sm font-extrabold shadow cursor-pointer disabled:opacity-40"
+                          >
+                            ទិញភ្លាម
+                          </button>
+                        </div>
+                      </>
+                    );
+                  })()}
                 </div>
               </div>
             </div>
