@@ -1660,7 +1660,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
               </button>
 
               {bellPopupOpen && (
-                <div className="absolute right-0 mt-2 w-80 bg-white text-stone-900 rounded-2xl shadow-2xl border border-stone-200 overflow-hidden z-50">
+                <div className="absolute right-0 mt-2 w-[calc(100vw-2rem)] sm:w-80 bg-white text-stone-900 rounded-2xl shadow-2xl border border-stone-200 overflow-hidden z-50">
                   <div className="px-4 py-3 bg-stone-50 border-b border-stone-200 flex items-center justify-between">
                     <span className="font-extrabold text-sm">
                       ដំណឹង ({unreadCount} ថ្មី)
@@ -1757,7 +1757,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
 
       {/* Incoming New Order Toast */}
       {incomingAlert && (
-        <div className="no-print fixed top-20 right-4 z-50 max-w-sm w-full bg-white rounded-2xl shadow-2xl border-2 border-[#FF5000] p-4">
+        <div className="no-print fixed top-20 left-4 right-4 sm:left-auto z-50 sm:max-w-sm sm:w-full bg-white rounded-2xl shadow-2xl border-2 border-[#FF5000] p-4">
           <div className="flex items-start gap-3">
             <div className="w-10 h-10 rounded-xl bg-[#FF5000] text-white flex items-center justify-center shrink-0">
               <BellRing className="w-5 h-5 animate-bell-ring" />
@@ -1809,8 +1809,8 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
 
         {/* Compact Top Overview: Private Share Link + Quick Clickable KPI Pills */}
         <section className="no-print grid grid-cols-1 lg:grid-cols-12 gap-3 items-stretch">
-          <div className="lg:col-span-5 bg-white rounded-2xl px-4 py-3 border border-orange-200/80 shadow-xs flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
+          <div className="min-w-0 lg:col-span-5 bg-white rounded-2xl px-4 py-3 border border-orange-200/80 shadow-xs flex items-center justify-between gap-2 overflow-hidden">
+            <div className="flex items-center gap-2 flex-1 min-w-0">
               <div className="w-8 h-8 rounded-xl bg-orange-50 text-[#FF5000] flex items-center justify-center shrink-0">
                 <Link2 className="w-4 h-4" />
               </div>
@@ -1988,7 +1988,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
         {/* Tab 1: Auto Invoices & Orders */}
         {activeTab === 'invoices' && (
           <section className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-            <div className="no-print lg:col-span-4 bg-white rounded-2xl border border-stone-200 shadow-xs overflow-hidden">
+            <div className="no-print min-w-0 lg:col-span-4 bg-white rounded-2xl border border-stone-200 shadow-xs overflow-hidden">
               <div className="p-3.5 border-b border-stone-200 space-y-2.5 bg-stone-50">
                 <div className="flex items-center bg-white rounded-xl border border-stone-200 px-3 py-1.5">
                   <Search className="w-4 h-4 text-stone-400 mr-2" />
@@ -2082,7 +2082,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
               </div>
             </div>
 
-            <div className="lg:col-span-8 space-y-4">
+            <div className="min-w-0 lg:col-span-8 space-y-4">
               {selectedOrder ? (
                 <>
                   <div className="no-print bg-white rounded-2xl p-4 border border-stone-200 shadow-xs space-y-3">
@@ -2208,7 +2208,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
           <section className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
             <form
               onSubmit={handleCreateProduct}
-              className="lg:col-span-4 bg-white rounded-2xl p-5 border border-stone-200 shadow-xs space-y-3.5"
+              className="min-w-0 lg:col-span-4 bg-white rounded-2xl p-5 border border-stone-200 shadow-xs space-y-3.5"
             >
               <div className="flex items-center gap-2 font-extrabold text-stone-900">
                 <Sparkles className="w-4 h-4 text-[#FF5000]" />
@@ -2507,7 +2507,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
               </button>
             </form>
 
-            <div className="lg:col-span-8 bg-white rounded-2xl border border-stone-200 shadow-xs overflow-hidden">
+            <div className="min-w-0 lg:col-span-8 bg-white rounded-2xl border border-stone-200 shadow-xs overflow-hidden">
               <div className="px-5 py-3.5 border-b border-stone-200 bg-stone-50 flex flex-wrap items-center justify-between gap-2">
                 <span className="font-extrabold text-sm text-stone-900">
                   បញ្ជីស្តុកទំនិញរបស់ហាង ({filteredSellerProducts.length})
@@ -2765,7 +2765,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
         {activeTab === 'delivery' && (
           <section className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
             {/* Left: Delivery Dispatch & Tracking Queue */}
-            <div className="lg:col-span-8 space-y-4">
+            <div className="min-w-0 lg:col-span-8 space-y-4">
               <div className="bg-white rounded-2xl p-4 border border-stone-200 shadow-xs space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2 font-extrabold text-stone-900 text-sm">
@@ -2944,7 +2944,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
             {/* Right: Shop Delivery Settings (Rates & Carriers) */}
             <form
               onSubmit={handleSaveDeliveryConfig}
-              className="lg:col-span-4 bg-white rounded-2xl p-5 border border-stone-200 shadow-xs space-y-4"
+              className="min-w-0 lg:col-span-4 bg-white rounded-2xl p-5 border border-stone-200 shadow-xs space-y-4"
             >
               <div className="border-b border-stone-100 pb-3">
                 <h3 className="font-extrabold text-stone-900 text-sm flex items-center gap-2">

@@ -899,7 +899,7 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 py-5 space-y-6">
         {/* Single Business Hero */}
         <section className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-          <div className="lg:col-span-8 relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#FF5000] via-[#EA580C] to-[#9A3412] text-white p-6 sm:p-8 shadow-md">
+          <div className="min-w-0 lg:col-span-8 relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#FF5000] via-[#EA580C] to-[#9A3412] text-white p-6 sm:p-8 shadow-md">
             <div className="relative z-10 max-w-xl">
               <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-300/20 border border-amber-200/40 text-amber-100 text-xs font-bold mb-3">
                 <Crown className="w-3.5 h-3.5 text-amber-300" />
@@ -920,7 +920,7 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
             </div>
           </div>
 
-          <div className="lg:col-span-4 rounded-3xl bg-white p-5 border border-stone-200/80 shadow-sm flex flex-col justify-center gap-3">
+          <div className="min-w-0 lg:col-span-4 rounded-3xl bg-white p-5 border border-stone-200/80 shadow-sm flex flex-col justify-center gap-3">
             <div className="flex items-start gap-3">
               <div className="w-11 h-11 rounded-2xl bg-orange-50 text-[#FF5000] flex items-center justify-center shrink-0">
                 <Truck className="w-6 h-6" />
