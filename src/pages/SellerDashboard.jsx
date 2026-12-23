@@ -170,6 +170,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
     price: '',
     currency: 'USD',
     stock: '0',
+    extraPieces: '0',
     stockUnit: 'piece',
     unitsPerPack: '1',
     image: '',
@@ -801,15 +802,21 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
   const openEditProductModal = (prod) => {
     setEditingProduct(prod);
     setEditUploadError('');
+    const unit = prod.stockUnit || 'piece';
+    const perPack = unit === 'piece' ? 1 : Math.max(1, Number(prod.unitsPerPack || 1));
+    const total = Math.max(0, Number(prod.stock || 0));
+    const packQty = unit === 'piece' ? total : Math.floor(total / perPack);
+    const remPieces = unit === 'piece' ? 0 : total % perPack;
     setEditProdForm({
       title: prod.title || '',
       subtitle: prod.subtitle || '',
       category: prod.category || categories[0]?.id || 'cosmetics',
       price: prod.price != null ? String(Number(prod.price)) : '',
       currency: 'USD',
-      stock: String(Math.max(0, Number(prod.stock || 0))),
-      stockUnit: prod.stockUnit || 'piece',
-      unitsPerPack: String(Math.max(1, Number(prod.unitsPerPack || 1))),
+      stock: String(packQty),
+      extraPieces: String(remPieces),
+      stockUnit: unit,
+      unitsPerPack: String(perPack),
       image: prod.image || '',
     });
   };
@@ -843,7 +850,9 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
         : Number(rawPrice.toFixed(2));
     const unit = editProdForm.stockUnit || 'piece';
     const perPack = unit === 'piece' ? 1 : Math.max(1, Number(editProdForm.unitsPerPack) || 1);
-    const totalStock = Math.max(0, Math.round(Number(editProdForm.stock) || 0));
+    const rawQty = Math.max(0, Number(editProdForm.stock) || 0);
+    const extra = unit === 'piece' ? 0 : Math.max(0, Math.round(Number(editProdForm.extraPieces) || 0));
+    const totalStock = unit === 'piece' ? Math.round(rawQty) : Math.round(rawQty * perPack) + extra;
 
     setSavingEditProduct(true);
     try {
@@ -3040,7 +3049,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-stone-600 mb-1">
-                    ស្តុករាយសរុបបច្ចុប្បន្ន
+                    ចំនួនស្តុក ({editProdForm.stockUnit === 'case' ? 'កេស' : editProdForm.stockUnit === 'dozen' ? 'ឡូ' : 'រាយ'}) *
                   </label>
                   <div className="flex items-center rounded-xl border border-stone-300 bg-white overflow-hidden focus-within:border-[#FF5000]">
                     <input
@@ -3059,18 +3068,42 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                       value={editProdForm.stockUnit}
                       onChange={(e) => {
                         const next = e.target.value;
-                        setEditProdForm((prev) => ({
-                          ...prev,
-                          stockUnit: next,
-                          unitsPerPack:
+                        setEditProdForm((prev) => {
+                          const prevUnit = prev.stockUnit || 'piece';
+                          const prevPack =
+                            prevUnit === 'piece'
+                              ? 1
+                              : Math.max(1, Number(prev.unitsPerPack) || 1);
+                          const currentTotal =
+                            prevUnit === 'piece'
+                              ? Math.max(0, Math.round(Number(prev.stock) || 0))
+                              : Math.max(0, Math.round((Number(prev.stock) || 0) * prevPack)) +
+                                Math.max(0, Math.round(Number(prev.extraPieces) || 0));
+                          const nextPack =
                             next === 'dozen'
-                              ? '12'
-                              : next === 'case' && prev.unitsPerPack === '12'
-                              ? '24'
-                              : next === 'piece'
-                              ? '1'
-                              : prev.unitsPerPack,
-                        }));
+                              ? 12
+                              : next === 'case'
+                              ? prev.unitsPerPack === '1' || prev.unitsPerPack === '12'
+                                ? 24
+                                : Math.max(1, Number(prev.unitsPerPack) || 24)
+                              : 1;
+                          if (next === 'piece') {
+                            return {
+                              ...prev,
+                              stockUnit: next,
+                              unitsPerPack: '1',
+                              stock: String(currentTotal),
+                              extraPieces: '0',
+                            };
+                          }
+                          return {
+                            ...prev,
+                            stockUnit: next,
+                            unitsPerPack: String(nextPack),
+                            stock: String(Math.floor(currentTotal / nextPack)),
+                            extraPieces: String(currentTotal % nextPack),
+                          };
+                        });
                       }}
                       className="bg-stone-50 border-l border-stone-200 px-2 py-2 text-xs font-extrabold text-stone-800 focus:outline-none cursor-pointer shrink-0"
                     >
@@ -3084,12 +3117,13 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                 {editProdForm.stockUnit !== 'piece' && (
                   <div>
                     <label className="block text-xs font-bold text-stone-600 mb-1">
-                      ក្នុង ១ {editProdForm.stockUnit === 'case' ? 'កេស' : 'ឡូ'} (រាយ)
+                      ក្នុង ១ {editProdForm.stockUnit === 'case' ? 'កេស' : 'ឡូ'} (រាយ) *
                     </label>
                     <div className="flex items-center rounded-xl border border-stone-300 bg-white overflow-hidden focus-within:border-[#FF5000]">
                       <input
                         type="number"
                         min="1"
+                        required
                         value={editProdForm.unitsPerPack}
                         onChange={(e) =>
                           setEditProdForm((prev) => ({
@@ -3099,32 +3133,64 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                         }
                         className="flex-1 min-w-0 px-3 py-2 text-sm focus:outline-none"
                       />
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const pack = Math.max(1, Number(editProdForm.unitsPerPack) || 1);
-                          setEditProdForm((prev) => ({
-                            ...prev,
-                            stock: String(Math.max(0, Number(prev.stock || 0)) + pack),
-                          }));
+                      <select
+                        value=""
+                        onChange={(e) => {
+                          if (e.target.value) {
+                            setEditProdForm((prev) => ({
+                              ...prev,
+                              unitsPerPack: e.target.value,
+                            }));
+                          }
                         }}
-                        className="bg-emerald-50 hover:bg-emerald-100 border-l border-emerald-200 px-2.5 py-2 text-xs font-extrabold text-emerald-700 cursor-pointer shrink-0"
+                        className="bg-stone-50 border-l border-stone-200 px-2 py-2 text-xs font-bold text-stone-700 focus:outline-none cursor-pointer shrink-0"
                       >
-                        +១ {editProdForm.stockUnit === 'case' ? 'កេស' : 'ឡូ'}
-                      </button>
+                        <option value="">ជ្រើសស្រាប់</option>
+                        {[6, 10, 12, 20, 24, 30, 48, 50, 100].map((n) => (
+                          <option key={n} value={String(n)}>
+                            {n} / {editProdForm.stockUnit === 'case' ? 'កេស' : 'ឡូ'}
+                          </option>
+                        ))}
+                      </select>
                     </div>
                   </div>
                 )}
               </div>
 
               {editProdForm.stockUnit !== 'piece' && (
-                <div className="text-[11px] text-emerald-700 font-bold bg-emerald-50 px-3 py-1.5 rounded-xl border border-emerald-200">
-                  ស្តុកបច្ចុប្បន្ន: {Math.floor(Math.max(0, Number(editProdForm.stock || 0)) / Math.max(1, Number(editProdForm.unitsPerPack || 1)))}{' '}
-                  {editProdForm.stockUnit === 'case' ? 'កេស' : 'ឡូ'}{' '}
-                  {Math.max(0, Number(editProdForm.stock || 0)) % Math.max(1, Number(editProdForm.unitsPerPack || 1)) > 0
-                    ? `និង ${Math.max(0, Number(editProdForm.stock || 0)) % Math.max(1, Number(editProdForm.unitsPerPack || 1))} រាយ `
-                    : ''}
-                  (សរុប {Math.max(0, Number(editProdForm.stock || 0))} រាយ)
+                <div className="text-[11px] text-emerald-800 font-bold bg-emerald-50 px-3 py-2 rounded-xl border border-emerald-200 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    {Number(editProdForm.stock || 0)}{' '}
+                    {editProdForm.stockUnit === 'case' ? 'កេស' : 'ឡូ'} ×{' '}
+                    {Math.max(1, Number(editProdForm.unitsPerPack || 1))}
+                    {Number(editProdForm.extraPieces || 0) > 0
+                      ? ` + ${Number(editProdForm.extraPieces)} រាយ`
+                      : ''}
+                    {' = '}
+                    <span className="text-emerald-950 font-extrabold">
+                      សរុប{' '}
+                      {Math.round(
+                        Math.max(0, Number(editProdForm.stock || 0)) *
+                          Math.max(1, Number(editProdForm.unitsPerPack || 1))
+                      ) + Math.max(0, Math.round(Number(editProdForm.extraPieces || 0)))}{' '}
+                      រាយ
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-emerald-700">+ រាយសេស:</span>
+                    <input
+                      type="number"
+                      min="0"
+                      value={editProdForm.extraPieces}
+                      onChange={(e) =>
+                        setEditProdForm((prev) => ({
+                          ...prev,
+                          extraPieces: e.target.value,
+                        }))
+                      }
+                      className="w-14 px-2 py-0.5 rounded-lg border border-emerald-300 bg-white text-center text-xs font-bold text-stone-800 focus:outline-none focus:border-[#FF5000]"
+                    />
+                  </div>
                 </div>
               )}
 
