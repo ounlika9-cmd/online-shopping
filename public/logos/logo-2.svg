@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="bg2" x1="0" y1="0" x2="512" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFBF5"/>
+      <stop offset="100%" stop-color="#FFF1E2"/>
+    </linearGradient>
+    <linearGradient id="bag2" x1="120" y1="140" x2="392" y2="430" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FF5E14"/>
+      <stop offset="100%" stop-color="#D93D00"/>
+    </linearGradient>
+    <linearGradient id="gold2" x1="256" y1="220" x2="256" y2="380" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FDE68A"/>
+      <stop offset="55%" stop-color="#F59E0B"/>
+      <stop offset="100%" stop-color="#B45309"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg2)"/>
+  <!-- Subtle Khmer double ring -->
+  <circle cx="256" cy="264" r="204" stroke="#FDBA74" stroke-width="4" stroke-dasharray="10 8" opacity="0.7"/>
+  <!-- Bag Handle -->
+  <path d="M196 176V138C196 104.863 222.863 78 256 78C289.137 78 316 104.863 316 138V176" stroke="#C2410C" stroke-width="22" stroke-linecap="round"/>
+  <!-- Bag Body -->
+  <path d="M126 176C126 161.641 137.641 150 152 150H360C374.359 150 386 161.641 386 176L406 388C408.209 411.454 389.766 432 366.208 432H145.792C122.234 432 103.791 411.454 106 388L126 176Z" fill="url(#bag2)"/>
+  <!-- Inner gold trim -->
+  <path d="M148 176H364L380 386C381.1 398 371.6 408 359.5 408H152.5C140.4 408 130.9 398 132 386L148 176Z" stroke="#FDE68A" stroke-width="3.5" opacity="0.65"/>
+  <!-- Handle grommets -->
+  <circle cx="196" cy="192" r="10" fill="#FFF7ED"/>
+  <circle cx="316" cy="192" r="10" fill="#FFF7ED"/>
+  <!-- Stylized Khmer Romduol / Lotus Emblem -->
+  <g transform="translate(256 298)">
+    <!-- Center upright petal -->
+    <path d="M0 -72C22 -44 26 -14 0 18C-26 -14 -22 -44 0 -72Z" fill="url(#gold2)"/>
+    <!-- Left & Right spreading petals -->
+    <path d="M-8 14C-46 8 -72 -18 -76 -48C-46 -44 -20 -24 -8 14Z" fill="#FEF3C7"/>
+    <path d="M8 14C46 8 72 -18 76 -48C46 -44 20 -24 8 14Z" fill="#FEF3C7"/>
+    <!-- Lower calyx petals -->
+    <path d="M-10 22C-48 28 -70 16 -84 2C-54 -4 -26 6 -10 22Z" fill="#FBBF24"/>
+    <path d="M10 22C48 28 70 16 84 2C54 -4 26 6 10 22Z" fill="#FBBF24"/>
+    <!-- Base lotus pedestal -->
+    <path d="M-42 36C-18 28 18 28 42 36C24 52 -24 52 -42 36Z" fill="#FDE68A"/>
+    <circle cx="0" cy="-22" r="7" fill="#FFFBEB"/>
+  </g>
+</svg>

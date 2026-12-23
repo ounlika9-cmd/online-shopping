@@ -305,3 +305,52 @@ export const APP_THEMES = [
 export function getAppTheme(themeId) {
   return APP_THEMES.find((t) => t.id === themeId) || APP_THEMES[1];
 }
+
+export const APP_LOGOS = [
+  {
+    id: 'logo_1',
+    name: '១. អង្គររាជ្យ & កាបូបហូល',
+    subtitle: 'ប្រាសាទអង្គរ & ក្បាច់មាសប្រពៃណីខ្មែរ',
+    src: '/logos/logo-1.jpg',
+    isKhmerStyle: true,
+  },
+  {
+    id: 'logo_2',
+    name: '២. ផ្ការំដួល & កាបូបទិញ',
+    subtitle: 'ផ្ការំដួលមាសលើកាបូបទឹកក្រូចស្រស់ស្អាត',
+    src: '/logos/logo-2.svg',
+    isKhmerStyle: true,
+  },
+  {
+    id: 'logo_3',
+    name: '៣. ក្បាច់ខ្មែរពេជ្រមាស',
+    subtitle: 'រចនាក្បាច់ភ្លើងខ្មែរមាស និងក្រហមក្រម៉ៅ',
+    src: '/logos/logo-3.jpg',
+    isKhmerStyle: true,
+  },
+  {
+    id: 'logo_4',
+    name: '៤. ទាន់សម័យ ទឹកក្រូចភ្លឺ',
+    subtitle: 'ស្អាតទាន់សម័យ ដូចអេបលក់ទំនិញអន្តរជាតិ',
+    src: '/logos/logo-4.svg',
+    isKhmerStyle: false,
+  },
+  {
+    id: 'logo_5',
+    name: '៥. បៃតងមរកត & ផ្កាឈូកមាស',
+    subtitle: 'ប្រណីតបែបធម្មជាតិ ស័ក្តិសមគ្រឿងសម្អាង',
+    src: '/logos/logo-5.jpg',
+    isKhmerStyle: false,
+  },
+  {
+    id: 'logo_6',
+    name: '៦. ខ្មៅមាសអភិជន VIP',
+    subtitle: 'ខ្មៅរលោងលាយមាស កំពូលប្រណីត',
+    src: '/logos/logo-6.svg',
+    isKhmerStyle: false,
+  },
+];
+
+export function getAppLogo(logoPresetId) {
+  return APP_LOGOS.find((l) => l.id === logoPresetId) || null;
+}

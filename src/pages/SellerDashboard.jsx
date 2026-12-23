@@ -41,6 +41,7 @@ import {
 import { KhmerLogo } from '../components/KhmerLogo';
 import { InvoiceView } from '../components/InvoiceView';
 import {
+  APP_LOGOS,
   APP_THEMES,
   DEFAULT_DELIVERY_CONFIG,
   EXCHANGE_RATE,
@@ -50,6 +51,7 @@ import {
   formatKHR,
   formatKhmerDate,
   formatUSD,
+  getAppLogo,
   getAppTheme,
   playOrderBell,
 } from '../utils/format';
@@ -120,6 +122,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
     phone: '',
     address: '',
     logo: '',
+    logoPresetId: '',
     brands: [],
     deliveryConfig: DEFAULT_DELIVERY_CONFIG,
     themeId: 'sunset_orange',
@@ -238,6 +241,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
       if (prof) {
         setShopProfile({
           ...prof,
+          logoPresetId: prof.logoPresetId || '',
           brands: Array.isArray(prof.brands) ? prof.brands : [],
           deliveryConfig: prof.deliveryConfig || DEFAULT_DELIVERY_CONFIG,
           themeId: prof.themeId || 'sunset_orange',
@@ -768,6 +772,13 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
     }
   };
 
+  const handleSelectLogoPreset = async (logoPresetId) => {
+    setShopProfile((p) => ({ ...p, logoPresetId, logo: '' }));
+    if (session) {
+      await saveShopProfilePatch({ logoPresetId, logo: '' });
+    }
+  };
+
   const activeTheme = useMemo(
     () => getAppTheme(shopProfile?.themeId),
     [shopProfile?.themeId]
@@ -779,6 +790,19 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
       rootStyle.setProperty(k, v);
     });
   }, [activeTheme]);
+
+  useEffect(() => {
+    const resolvedIcon =
+      shopProfile?.logo || getAppLogo(shopProfile?.logoPresetId)?.src;
+    if (!resolvedIcon) return;
+    let link = document.querySelector("link[rel='icon']");
+    if (!link) {
+      link = document.createElement('link');
+      link.rel = 'icon';
+      document.head.appendChild(link);
+    }
+    link.href = resolvedIcon;
+  }, [shopProfile?.logo, shopProfile?.logoPresetId]);
 
   const handleSaveDeliveryConfig = async (e) => {
     e.preventDefault();
@@ -1653,6 +1677,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
               title={shopProfile.name || session.slug}
               subtitle={`ID: ${session.slug}`}
               logoUrl={shopProfile.logo || ''}
+              logoPresetId={shopProfile.logoPresetId || ''}
             />
             <span
               className={`hidden md:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-bold border ${
@@ -3284,42 +3309,104 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                 </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-bold text-stone-600 mb-1">
-                  Logo អាជីវកម្ម (ជ្រើសពីអាល់ប៊ុម)
-                </label>
-                <input
-                  ref={editShopLogoRef}
-                  type="file"
-                  accept="image/*"
-                  className="hidden"
-                  onChange={async (e) => {
-                    const f = e.target.files?.[0];
-                    if (!f) return;
-                    const dataUrl = await compressImageToDataUrl(f, 320, 0.8);
-                    setShopProfile((p) => ({ ...p, logo: dataUrl }));
-                  }}
-                />
-                <button
-                  type="button"
-                  onClick={() => editShopLogoRef.current?.click()}
-                  className="inline-flex items-center gap-3 p-3 rounded-2xl border-2 border-dashed border-stone-300 hover:border-[var(--brand-primary)] bg-stone-50 cursor-pointer"
-                >
-                  {shopProfile.logo ? (
-                    <img
-                      src={shopProfile.logo}
-                      alt="Logo"
-                      className="w-12 h-12 rounded-xl object-cover border border-stone-200"
-                    />
-                  ) : (
-                    <div className="w-12 h-12 rounded-xl bg-orange-100 text-[var(--brand-primary)] flex items-center justify-center">
-                      <ImagePlus className="w-5 h-5" />
-                    </div>
-                  )}
-                  <span className="text-xs font-bold text-stone-700">
-                    ចុចជ្រើសរូប Logo ពីអាល់ប៊ុមរបស់អ្នក
-                  </span>
-                </button>
+              <div className="space-y-3">
+                <div>
+                  <label className="block text-xs font-bold text-stone-700 mb-1">
+                    ជ្រើសរើសឡូហ្គូកម្មវិធី (៦ ជម្រើស)
+                  </label>
+                  <p className="text-[11px] text-stone-500 mb-2">
+                    ចុចជ្រើសរើសឡូហ្គូណាមួយខាងក្រោម ឬបញ្ចូលរូបផ្ទាល់ខ្លួនពីអាល់ប៊ុម
+                  </p>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                    {APP_LOGOS.map((item) => {
+                      const selected =
+                        !shopProfile.logo && shopProfile.logoPresetId === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => handleSelectLogoPreset(item.id)}
+                          className={`p-2.5 rounded-2xl border-2 text-left transition cursor-pointer flex items-center gap-2.5 ${
+                            selected
+                              ? 'border-[var(--brand-primary)] bg-amber-50/60 shadow-sm'
+                              : 'border-stone-200 bg-white hover:border-stone-300'
+                          }`}
+                        >
+                          <img
+                            src={item.src}
+                            alt={item.name}
+                            className="w-12 h-12 rounded-xl object-cover border border-stone-200 bg-white shrink-0"
+                          />
+                          <div className="min-w-0">
+                            <div className="text-[11px] font-extrabold text-stone-900 leading-snug line-clamp-2">
+                              {item.name}
+                            </div>
+                            {selected && (
+                              <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-[var(--brand-primary)] mt-0.5">
+                                <CheckCircle2 className="w-3 h-3" /> កំពុងប្រើ
+                              </span>
+                            )}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-stone-600 mb-1">
+                    ឬជ្រើសរូប Logo ផ្ទាល់ខ្លួនពីអាល់ប៊ុម
+                  </label>
+                  <input
+                    ref={editShopLogoRef}
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={async (e) => {
+                      const f = e.target.files?.[0];
+                      if (!f) return;
+                      const dataUrl = await compressImageToDataUrl(f, 320, 0.8);
+                      setShopProfile((p) => ({
+                        ...p,
+                        logo: dataUrl,
+                        logoPresetId: '',
+                      }));
+                    }}
+                  />
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => editShopLogoRef.current?.click()}
+                      className="inline-flex items-center gap-3 p-3 rounded-2xl border-2 border-dashed border-stone-300 hover:border-[var(--brand-primary)] bg-stone-50 cursor-pointer"
+                    >
+                      {shopProfile.logo ? (
+                        <img
+                          src={shopProfile.logo}
+                          alt="Logo"
+                          className="w-12 h-12 rounded-xl object-cover border border-stone-200"
+                        />
+                      ) : (
+                        <div className="w-12 h-12 rounded-xl bg-orange-100 text-[var(--brand-primary)] flex items-center justify-center">
+                          <ImagePlus className="w-5 h-5" />
+                        </div>
+                      )}
+                      <span className="text-xs font-bold text-stone-700">
+                        ចុចជ្រើសរូប Logo ពីអាល់ប៊ុមរបស់អ្នក
+                      </span>
+                    </button>
+                    {shopProfile.logo && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setShopProfile((p) => ({ ...p, logo: '' }))
+                        }
+                        className="px-3 py-2 rounded-xl text-xs font-bold text-rose-600 hover:bg-rose-50 cursor-pointer"
+                      >
+                        លុបរូប
+                      </button>
+                    )}
+                  </div>
+                </div>
               </div>
 
               <div className="pt-4 border-t border-stone-200 space-y-3">

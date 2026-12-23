@@ -39,6 +39,7 @@ import {
   formatKHR,
   formatKhmerDate,
   formatUSD,
+  getAppLogo,
   getAppTheme,
 } from '../utils/format';
 import {
@@ -227,6 +228,19 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
       rootStyle.setProperty(k, v);
     });
   }, [activeTheme]);
+
+  useEffect(() => {
+    const resolvedIcon =
+      shopProfile?.logo || getAppLogo(shopProfile?.logoPresetId)?.src;
+    if (!resolvedIcon) return;
+    let link = document.querySelector("link[rel='icon']");
+    if (!link) {
+      link = document.createElement('link');
+      link.rel = 'icon';
+      document.head.appendChild(link);
+    }
+    link.href = resolvedIcon;
+  }, [shopProfile?.logo, shopProfile?.logoPresetId]);
 
   const showToast = (msg) => {
     setToastMsg(msg);
@@ -652,7 +666,10 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
           name: shopProfile.name,
           phone: shopProfile.phone,
           address: shopProfile.address,
-          logo: shopProfile.logo || '',
+          logo:
+            shopProfile.logo ||
+            getAppLogo(shopProfile.logoPresetId)?.src ||
+            '',
         },
         customer: {
           name: customerName.trim(),
@@ -863,6 +880,7 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
             title={shopProfile?.name || 'កំពុងផ្ទុកហាង...'}
             subtitle={shopProfile?.tagline || 'ហាងទំនិញផ្លូវការ'}
             logoUrl={shopProfile?.logo || ''}
+            logoPresetId={shopProfile?.logoPresetId || ''}
           />
 
           <div className="order-3 lg:order-2 w-full lg:w-auto lg:flex-1 max-w-xl">

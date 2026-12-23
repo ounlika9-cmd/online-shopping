@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="bg4" x1="40" y1="30" x2="472" y2="482" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FF6B1A"/>
+      <stop offset="55%" stop-color="#FF5000"/>
+      <stop offset="100%" stop-color="#D93B00"/>
+    </linearGradient>
+    <linearGradient id="bag4" x1="256" y1="130" x2="256" y2="420" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#FFF3E0"/>
+    </linearGradient>
+    <linearGradient id="smile4" x1="170" y1="260" x2="342" y2="260" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F59E0B"/>
+      <stop offset="50%" stop-color="#FF5000"/>
+      <stop offset="100%" stop-color="#F59E0B"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="118" fill="url(#bg4)"/>
+  <!-- Soft ambient glow -->
+  <circle cx="150" cy="120" r="140" fill="#FDBA74" opacity="0.18"/>
+  <!-- Top bag handles (clean minimal white) -->
+  <path d="M196 168V134C196 100.863 222.863 74 256 74C289.137 74 316 100.863 316 134V168" stroke="#FFFFFF" stroke-width="24" stroke-linecap="round"/>
+  <!-- Main crisp shopping bag -->
+  <path d="M124 174C124 156.327 138.327 142 156 142H356C373.673 142 388 156.327 388 174L406 382C408.288 408.458 387.434 431 360.875 431H151.125C124.566 431 103.712 408.458 106 382L124 174Z" fill="url(#bag4)"/>
+  <!-- Cheerful Golden Smile Ribbon -->
+  <path d="M182 238C196 292 224 314 256 314C288 314 316 292 330 238" stroke="url(#smile4)" stroke-width="24" stroke-linecap="round"/>
+  <circle cx="182" cy="222" r="12" fill="#FF5000"/>
+  <circle cx="330" cy="222" r="12" fill="#FF5000"/>
+  <!-- Sparkling Khmer 4-point star -->
+  <path d="M358 102L367 123L388 132L367 141L358 162L349 141L328 132L349 123L358 102Z" fill="#FDE68A"/>
+  <circle cx="136" cy="116" r="10" fill="#FDE68A" opacity="0.85"/>
+</svg>

@@ -1,15 +1,20 @@
 import React from 'react';
+import { getAppLogo } from '../utils/format';
 
 export function KhmerLogo({
   title = 'ហាងកូនខ្មែរ',
   subtitle = 'ហាងអនឡាញកូនខ្មែរ',
   logoUrl = '',
+  logoPresetId = '',
 }) {
+  const preset = !logoUrl ? getAppLogo(logoPresetId) : null;
+  const resolvedImg = logoUrl || preset?.src || '';
+
   return (
     <div className="flex items-center gap-2.5 select-none">
-      {logoUrl ? (
+      {resolvedImg ? (
         <img
-          src={logoUrl}
+          src={resolvedImg}
           alt={title}
           className="w-10 h-10 rounded-xl object-cover border-2 border-amber-200/70 shadow-md bg-white shrink-0"
         />
