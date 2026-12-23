@@ -35,10 +35,13 @@ import {
   ShieldCheck,
   KeyRound,
   Pencil,
+  Palette,
+  Crown,
 } from 'lucide-react';
 import { KhmerLogo } from '../components/KhmerLogo';
 import { InvoiceView } from '../components/InvoiceView';
 import {
+  APP_THEMES,
   DEFAULT_DELIVERY_CONFIG,
   EXCHANGE_RATE,
   ORDER_STATUS_META,
@@ -47,6 +50,7 @@ import {
   formatKHR,
   formatKhmerDate,
   formatUSD,
+  getAppTheme,
   playOrderBell,
 } from '../utils/format';
 
@@ -118,7 +122,9 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
     logo: '',
     brands: [],
     deliveryConfig: DEFAULT_DELIVERY_CONFIG,
+    themeId: 'sunset_orange',
   });
+  const [themeMenuOpen, setThemeMenuOpen] = useState(false);
   const [bankAccount, setBankAccount] = useState({
     bankName: 'ABA Bank',
     accountName: '',
@@ -234,6 +240,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
           ...prof,
           brands: Array.isArray(prof.brands) ? prof.brands : [],
           deliveryConfig: prof.deliveryConfig || DEFAULT_DELIVERY_CONFIG,
+          themeId: prof.themeId || 'sunset_orange',
         });
         if (prof.deliveryConfig) {
           setDeliveryConfig(prof.deliveryConfig);
@@ -752,6 +759,26 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
       setSavingBrands(false);
     }
   };
+
+  const handleSelectTheme = async (themeId) => {
+    setShopProfile((p) => ({ ...p, themeId }));
+    setThemeMenuOpen(false);
+    if (session) {
+      await saveShopProfilePatch({ themeId });
+    }
+  };
+
+  const activeTheme = useMemo(
+    () => getAppTheme(shopProfile?.themeId),
+    [shopProfile?.themeId]
+  );
+
+  useEffect(() => {
+    const rootStyle = document.documentElement.style;
+    Object.entries(activeTheme.cssVars || {}).forEach(([k, v]) => {
+      rootStyle.setProperty(k, v);
+    });
+  }, [activeTheme]);
 
   const handleSaveDeliveryConfig = async (e) => {
     e.preventDefault();
@@ -1352,7 +1379,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                 }}
                 className={`py-2.5 rounded-2xl text-sm font-extrabold transition cursor-pointer ${
                   authMode === 'register'
-                    ? 'bg-white text-[#FF5000] shadow-xs'
+                    ? 'bg-white text-[var(--brand-primary)] shadow-xs'
                     : 'text-stone-600'
                 }`}
               >
@@ -1366,7 +1393,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                 }}
                 className={`py-2.5 rounded-2xl text-sm font-extrabold transition cursor-pointer ${
                   authMode === 'login'
-                    ? 'bg-white text-[#FF5000] shadow-xs'
+                    ? 'bg-white text-[var(--brand-primary)] shadow-xs'
                     : 'text-stone-600'
                 }`}
               >
@@ -1400,7 +1427,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                       value={loginSlug}
                       onChange={(e) => setLoginSlug(e.target.value)}
                       placeholder="ឧ. yeay-ny-cashew"
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 text-sm font-mono focus:outline-none focus:border-[#FF5000]"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 text-sm font-mono focus:outline-none focus:border-[var(--brand-primary)]"
                     />
                   </div>
                   <div>
@@ -1413,13 +1440,13 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                       value={loginPassword}
                       onChange={(e) => setLoginPassword(e.target.value)}
                       placeholder="••••••••"
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 text-sm focus:outline-none focus:border-[#FF5000]"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 text-sm focus:outline-none focus:border-[var(--brand-primary)]"
                     />
                   </div>
                   <button
                     type="submit"
                     disabled={authBusy}
-                    className="w-full py-3 rounded-2xl bg-[#FF5000] hover:bg-[#EA580C] text-white font-extrabold text-sm shadow cursor-pointer flex items-center justify-center gap-2"
+                    className="w-full py-3 rounded-2xl bg-[var(--brand-primary)] hover:bg-[var(--brand-hover)] text-white font-extrabold text-sm shadow cursor-pointer flex items-center justify-center gap-2"
                   >
                     <KeyRound className="w-4 h-4" />
                     {authBusy ? 'កំពុងដោះសោទិន្នន័យ...' : 'ដោះសោ និងចូលផ្ទាំងលក់'}
@@ -1437,7 +1464,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                       value={regName}
                       onChange={(e) => setRegName(e.target.value)}
                       placeholder="ឧ. នំឃុកឃីចន្ទី កូនខ្មែរ"
-                      className="w-full px-3.5 py-2 rounded-xl border border-stone-300 text-sm focus:outline-none focus:border-[#FF5000]"
+                      className="w-full px-3.5 py-2 rounded-xl border border-stone-300 text-sm focus:outline-none focus:border-[var(--brand-primary)]"
                     />
                   </div>
 
@@ -1450,7 +1477,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                       value={regSlug}
                       onChange={(e) => setRegSlug(e.target.value)}
                       placeholder="ឧ. cashew-kh (ទុកទទេនឹងបង្កើតអូតូ)"
-                      className="w-full px-3.5 py-2 rounded-xl border border-stone-300 text-sm font-mono focus:outline-none focus:border-[#FF5000]"
+                      className="w-full px-3.5 py-2 rounded-xl border border-stone-300 text-sm font-mono focus:outline-none focus:border-[var(--brand-primary)]"
                     />
                   </div>
 
@@ -1465,7 +1492,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                         value={regPhone}
                         onChange={(e) => setRegPhone(e.target.value)}
                         placeholder="ឧ. 012 345 678"
-                        className="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs focus:outline-none focus:border-[#FF5000]"
+                        className="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs focus:outline-none focus:border-[var(--brand-primary)]"
                       />
                     </div>
                     <div>
@@ -1478,7 +1505,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                         value={regAddress}
                         onChange={(e) => setRegAddress(e.target.value)}
                         placeholder="ឧ. ភ្នំពេញ / កំពង់ចាម"
-                        className="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs focus:outline-none focus:border-[#FF5000]"
+                        className="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs focus:outline-none focus:border-[var(--brand-primary)]"
                       />
                     </div>
                   </div>
@@ -1500,7 +1527,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                     <button
                       type="button"
                       onClick={() => regLogoRef.current?.click()}
-                      className="w-full p-2.5 rounded-xl border border-dashed border-stone-300 hover:border-[#FF5000] flex items-center gap-2.5 text-xs font-bold text-stone-700 cursor-pointer"
+                      className="w-full p-2.5 rounded-xl border border-dashed border-stone-300 hover:border-[var(--brand-primary)] flex items-center gap-2.5 text-xs font-bold text-stone-700 cursor-pointer"
                     >
                       {regLogo ? (
                         <img
@@ -1509,7 +1536,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                           className="w-9 h-9 rounded-lg object-cover"
                         />
                       ) : (
-                        <ImagePlus className="w-4 h-4 text-[#FF5000]" />
+                        <ImagePlus className="w-4 h-4 text-[var(--brand-primary)]" />
                       )}
                       <span>ជ្រើសរូប Logo ហាងពីអាល់ប៊ុម (មិនបង្ខំ)</span>
                     </button>
@@ -1536,7 +1563,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                       <button
                         type="button"
                         onClick={() => regQrRef.current?.click()}
-                        className="flex-1 p-2.5 rounded-xl border border-dashed border-amber-300 hover:border-[#FF5000] bg-amber-50/50 flex items-center gap-3 text-left cursor-pointer"
+                        className="flex-1 p-2.5 rounded-xl border border-dashed border-amber-300 hover:border-[var(--brand-primary)] bg-amber-50/50 flex items-center gap-3 text-left cursor-pointer"
                       >
                         {regQrImage ? (
                           <img
@@ -1550,7 +1577,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                           </div>
                         )}
                         <div className="min-w-0">
-                          <div className="text-xs font-extrabold text-[#FF5000]">
+                          <div className="text-xs font-extrabold text-[var(--brand-primary)]">
                             {regQrImage
                               ? 'ប្តូររូបភាព QR Code (ABA / KHQR)'
                               : 'ចុចជ្រើសរូប QR Code ធនាគារពីអាល់ប៊ុម'}
@@ -1583,14 +1610,14 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                       value={regPassword}
                       onChange={(e) => setRegPassword(e.target.value)}
                       placeholder="យ៉ាងតិច ៤ ខ្ទង់"
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 text-sm focus:outline-none focus:border-[#FF5000]"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 text-sm focus:outline-none focus:border-[var(--brand-primary)]"
                     />
                   </div>
 
                   <button
                     type="submit"
                     disabled={authBusy}
-                    className="w-full py-3 rounded-2xl bg-[#FF5000] hover:bg-[#EA580C] text-white font-extrabold text-sm shadow cursor-pointer"
+                    className="w-full py-3 rounded-2xl bg-[var(--brand-primary)] hover:bg-[var(--brand-hover)] text-white font-extrabold text-sm shadow cursor-pointer"
                   >
                     {authBusy
                       ? 'កំពុងបង្កើតសោរអ៊ីនគ្រីប...'
@@ -1607,11 +1634,19 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
 
   // ================= UNLOCKED PRIVATE SELLER WORKSPACE =================
   return (
-    <div className="min-h-screen flex flex-col bg-[#F4F2EE]">
+    <div
+      style={activeTheme.cssVars}
+      className={`min-h-screen flex flex-col bg-[var(--brand-page-bg)] ${
+        activeTheme.isKhmerStyle ? 'khmer-royal-kbach' : ''
+      }`}
+    >
       <div className="no-print h-1.5 w-full khmer-border-strip" />
 
       {/* Seller Top Header */}
-      <header className="no-print sticky top-0 z-30 bg-stone-900 text-white shadow-md border-b border-stone-800">
+      <header
+        style={{ backgroundColor: 'var(--brand-seller-header)' }}
+        className="no-print sticky top-0 z-30 text-white shadow-md border-b border-black/20"
+      >
         <div className="max-w-7xl mx-auto px-4 py-2.5 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <KhmerLogo
@@ -1632,6 +1667,83 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
           </div>
 
           <div className="flex items-center gap-2">
+            {/* Quick 6-Theme Switcher */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => {
+                  setThemeMenuOpen((v) => !v);
+                  setBellPopupOpen(false);
+                }}
+                className="p-2 rounded-xl border bg-white/10 hover:bg-white/20 text-amber-300 border-white/15 transition cursor-pointer flex items-center gap-1.5 text-xs font-bold"
+                title="ជ្រើសពណ៌ & រចនាបទអេប (៦ ជម្រើស)"
+              >
+                <Palette className="w-4 h-4" />
+                <span className="hidden sm:inline">ពណ៌អេប</span>
+              </button>
+
+              {themeMenuOpen && (
+                <div className="absolute right-0 mt-2 w-[calc(100vw-2rem)] sm:w-80 bg-white text-stone-900 rounded-2xl shadow-2xl border border-stone-200 overflow-hidden z-50">
+                  <div className="px-4 py-3 bg-stone-50 border-b border-stone-200 flex items-center justify-between">
+                    <span className="font-extrabold text-xs sm:text-sm flex items-center gap-1.5">
+                      <Palette className="w-4 h-4 text-[var(--brand-primary)]" />
+                      ជម្រើសពណ៌អេប (៦ ជម្រើស)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setThemeMenuOpen(false)}
+                      className="text-stone-400 hover:text-stone-700 cursor-pointer"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                  <div className="p-2.5 space-y-1.5 max-h-80 overflow-y-auto">
+                    {APP_THEMES.map((theme) => {
+                      const selected = activeTheme.id === theme.id;
+                      return (
+                        <button
+                          key={theme.id}
+                          type="button"
+                          onClick={() => handleSelectTheme(theme.id)}
+                          className={`w-full text-left p-2.5 rounded-xl border transition flex items-center justify-between gap-2.5 cursor-pointer ${
+                            selected
+                              ? 'border-[var(--brand-primary)] bg-amber-50/70 shadow-xs'
+                              : 'border-stone-200 hover:border-stone-300 bg-white'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-xs font-extrabold text-stone-900 truncate">
+                                {theme.name}
+                              </span>
+                              {theme.isKhmerStyle && (
+                                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 text-[9px] font-extrabold shrink-0">
+                                  <Crown className="w-2.5 h-2.5" />
+                                  ខ្មែរ
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[10px] text-stone-500 truncate mt-0.5">
+                              {theme.subtitle}
+                            </div>
+                          </div>
+                          <div className="flex items-center -space-x-1 shrink-0">
+                            {theme.swatches.map((hex, i) => (
+                              <span
+                                key={i}
+                                style={{ backgroundColor: hex }}
+                                className="w-4 h-4 rounded-full border border-white shadow-xs"
+                              />
+                            ))}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+
             {/* Ringing Notification Bell + Sound Settings */}
             <div className="relative">
               <button
@@ -1639,13 +1751,13 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                 onClick={() => setBellPopupOpen((v) => !v)}
                 className={`relative p-2 rounded-xl border transition cursor-pointer ${
                   unreadCount > 0
-                    ? 'bg-[#FF5000] text-white border-orange-400 shadow-lg shadow-orange-600/30'
+                    ? 'bg-[var(--brand-primary)] text-white border-orange-400 shadow-lg shadow-orange-600/30'
                     : 'bg-stone-800 text-stone-200 border-stone-700 hover:bg-stone-700'
                 }`}
                 title="ដំណឹងការកម្មង់ & សំឡេង"
               >
                 {unreadCount > 0 && (
-                  <span className="absolute inset-0 rounded-xl bg-[#FF5000] animate-pulse-ring pointer-events-none" />
+                  <span className="absolute inset-0 rounded-xl bg-[var(--brand-primary)] animate-pulse-ring pointer-events-none" />
                 )}
                 {unreadCount > 0 ? (
                   <BellRing className="w-4 h-4 animate-bell-ring relative z-10" />
@@ -1676,7 +1788,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                         className="text-[11px] font-bold px-2 py-1 rounded-lg border border-stone-200 bg-white text-stone-700 hover:border-orange-300 inline-flex items-center gap-1 cursor-pointer"
                       >
                         {soundEnabled ? (
-                          <Volume2 className="w-3.5 h-3.5 text-[#FF5000]" />
+                          <Volume2 className="w-3.5 h-3.5 text-[var(--brand-primary)]" />
                         ) : (
                           <VolumeX className="w-3.5 h-3.5 text-stone-400" />
                         )}
@@ -1686,7 +1798,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                         <button
                           type="button"
                           onClick={handleMarkAllRead}
-                          className="text-xs font-bold text-[#FF5000] hover:underline flex items-center gap-1 cursor-pointer"
+                          className="text-xs font-bold text-[var(--brand-primary)] hover:underline flex items-center gap-1 cursor-pointer"
                         >
                           <CheckCheck className="w-3.5 h-3.5" />
                           អានអស់
@@ -1709,11 +1821,11 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                         }`}
                       >
                         <div className="flex items-center justify-between">
-                          <span className="font-mono text-xs font-extrabold text-[#FF5000]">
+                          <span className="font-mono text-xs font-extrabold text-[var(--brand-primary)]">
                             {ord.invoiceNumber}
                           </span>
                           {!ord.sellerRead && (
-                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#FF5000] text-white font-bold">
+                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--brand-primary)] text-white font-bold">
                               ថ្មី!
                             </span>
                           )}
@@ -1757,14 +1869,14 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
 
       {/* Incoming New Order Toast */}
       {incomingAlert && (
-        <div className="no-print fixed top-20 left-4 right-4 sm:left-auto z-50 sm:max-w-sm sm:w-full bg-white rounded-2xl shadow-2xl border-2 border-[#FF5000] p-4">
+        <div className="no-print fixed top-20 left-4 right-4 sm:left-auto z-50 sm:max-w-sm sm:w-full bg-white rounded-2xl shadow-2xl border-2 border-[var(--brand-primary)] p-4">
           <div className="flex items-start gap-3">
-            <div className="w-10 h-10 rounded-xl bg-[#FF5000] text-white flex items-center justify-center shrink-0">
+            <div className="w-10 h-10 rounded-xl bg-[var(--brand-primary)] text-white flex items-center justify-center shrink-0">
               <BellRing className="w-5 h-5 animate-bell-ring" />
             </div>
             <div className="flex-1">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-extrabold text-[#FF5000]">
+                <span className="text-xs font-extrabold text-[var(--brand-primary)]">
                   🔔 មានការកម្មង់ថ្មីចូលមក!
                 </span>
                 <button
@@ -1780,7 +1892,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
               </div>
               <div className="text-xs text-stone-600 mt-0.5">
                 អតិថិជន: <strong>{incomingAlert.customer?.name}</strong> ·{' '}
-                <strong className="text-[#FF5000]">
+                <strong className="text-[var(--brand-primary)]">
                   {formatUSD(incomingAlert.grandTotal)}
                 </strong>
               </div>
@@ -1791,7 +1903,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                   setActiveTab('invoices');
                   setIncomingAlert(null);
                 }}
-                className="mt-2.5 w-full py-1.5 rounded-xl bg-[#FF5000] text-white text-xs font-bold cursor-pointer"
+                className="mt-2.5 w-full py-1.5 rounded-xl bg-[var(--brand-primary)] text-white text-xs font-bold cursor-pointer"
               >
                 បើកមើលវិក្កយបត្រអូតូឥឡូវនេះ →
               </button>
@@ -1811,7 +1923,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
         <section className="no-print grid grid-cols-1 lg:grid-cols-12 gap-3 items-stretch">
           <div className="min-w-0 lg:col-span-5 bg-white rounded-2xl px-4 py-3 border border-orange-200/80 shadow-xs flex items-center justify-between gap-2 overflow-hidden">
             <div className="flex items-center gap-2 flex-1 min-w-0">
-              <div className="w-8 h-8 rounded-xl bg-orange-50 text-[#FF5000] flex items-center justify-center shrink-0">
+              <div className="w-8 h-8 rounded-xl bg-orange-50 text-[var(--brand-primary)] flex items-center justify-center shrink-0">
                 <Link2 className="w-4 h-4" />
               </div>
               <div className="min-w-0">
@@ -1827,7 +1939,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
               <button
                 type="button"
                 onClick={handleCopyShopLink}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-orange-50 hover:bg-orange-100 border border-orange-200 text-[#FF5000] text-xs font-extrabold cursor-pointer"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-orange-50 hover:bg-orange-100 border border-orange-200 text-[var(--brand-primary)] text-xs font-extrabold cursor-pointer"
               >
                 {copiedShopLink ? (
                   <>
@@ -1863,7 +1975,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
             >
               <div className="text-[11px] font-bold text-stone-500 flex items-center justify-between">
                 <span>វិក្កយបត្រ</span>
-                <FileText className="w-3.5 h-3.5 text-[#FF5000]" />
+                <FileText className="w-3.5 h-3.5 text-[var(--brand-primary)]" />
               </div>
               <div className="text-lg font-extrabold text-stone-900 mt-0.5">
                 {orders.length}
@@ -1875,7 +1987,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
               onClick={() => setActiveTab('invoices')}
               className={`rounded-2xl px-3.5 py-2.5 border shadow-xs text-left transition cursor-pointer ${
                 unreadCount > 0
-                  ? 'bg-orange-50 border-[#FF5000]'
+                  ? 'bg-orange-50 border-[var(--brand-primary)]'
                   : 'bg-white border-stone-200 hover:border-orange-300'
               }`}
             >
@@ -1884,12 +1996,12 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                 <BellRing
                   className={`w-3.5 h-3.5 ${
                     unreadCount > 0
-                      ? 'text-[#FF5000] animate-bell-ring'
+                      ? 'text-[var(--brand-primary)] animate-bell-ring'
                       : 'text-stone-400'
                   }`}
                 />
               </div>
-              <div className="text-lg font-extrabold text-[#FF5000] mt-0.5">
+              <div className="text-lg font-extrabold text-[var(--brand-primary)] mt-0.5">
                 {unreadCount}
               </div>
             </button>
@@ -1928,7 +2040,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
               onClick={() => setActiveTab('invoices')}
               className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-extrabold transition cursor-pointer ${
                 activeTab === 'invoices'
-                  ? 'bg-[#FF5000] text-white shadow'
+                  ? 'bg-[var(--brand-primary)] text-white shadow'
                   : 'text-stone-600 hover:text-stone-900'
               }`}
             >
@@ -1940,7 +2052,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
               onClick={() => setActiveTab('products')}
               className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-extrabold transition cursor-pointer ${
                 activeTab === 'products'
-                  ? 'bg-[#FF5000] text-white shadow'
+                  ? 'bg-[var(--brand-primary)] text-white shadow'
                   : 'text-stone-600 hover:text-stone-900'
               }`}
             >
@@ -1952,7 +2064,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
               onClick={() => setActiveTab('delivery')}
               className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-extrabold transition cursor-pointer ${
                 activeTab === 'delivery'
-                  ? 'bg-[#FF5000] text-white shadow'
+                  ? 'bg-[var(--brand-primary)] text-white shadow'
                   : 'text-stone-600 hover:text-stone-900'
               }`}
             >
@@ -1964,7 +2076,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
               onClick={() => setActiveTab('settings')}
               className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-extrabold transition cursor-pointer ${
                 activeTab === 'settings'
-                  ? 'bg-[#FF5000] text-white shadow'
+                  ? 'bg-[var(--brand-primary)] text-white shadow'
                   : 'text-stone-600 hover:text-stone-900'
               }`}
             >
@@ -1977,7 +2089,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
             <button
               type="button"
               onClick={handleMarkAllRead}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-orange-50 text-[#FF5000] border border-orange-200 text-xs font-extrabold cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-orange-50 text-[var(--brand-primary)] border border-orange-200 text-xs font-extrabold cursor-pointer"
             >
               <CheckCheck className="w-4 h-4" />
               សម្គាល់ថាបានអានទាំងអស់ ({unreadCount})
@@ -2041,7 +2153,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                         onClick={() => handleSelectOrder(ord)}
                         className={`w-full text-left p-3.5 transition cursor-pointer border-l-4 ${
                           isSelected
-                            ? 'bg-orange-50/80 border-l-[#FF5000]'
+                            ? 'bg-orange-50/80 border-l-[var(--brand-primary)]'
                             : !ord.sellerRead
                               ? 'bg-amber-50/60 border-l-amber-500 hover:bg-orange-50/40'
                               : 'bg-white border-l-transparent hover:bg-stone-50'
@@ -2049,11 +2161,11 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                       >
                         <div className="flex items-center justify-between gap-2">
                           <div className="flex items-center gap-2">
-                            <span className="font-mono text-xs font-extrabold text-[#FF5000]">
+                            <span className="font-mono text-xs font-extrabold text-[var(--brand-primary)]">
                               {ord.invoiceNumber}
                             </span>
                             {!ord.sellerRead && (
-                              <span className="px-1.5 py-0.5 rounded bg-[#FF5000] text-white text-[10px] font-extrabold animate-pulse">
+                              <span className="px-1.5 py-0.5 rounded bg-[var(--brand-primary)] text-white text-[10px] font-extrabold animate-pulse">
                                 ថ្មី!
                               </span>
                             )}
@@ -2115,7 +2227,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                       className="pt-3 border-t border-stone-100 flex flex-col sm:flex-row gap-2"
                     >
                       <div className="flex-1 flex items-center gap-2 bg-stone-50 border border-stone-200 rounded-xl px-3 py-2">
-                        <Truck className="w-4 h-4 text-[#FF5000] shrink-0" />
+                        <Truck className="w-4 h-4 text-[var(--brand-primary)] shrink-0" />
                         <input
                           type="text"
                           value={driverInput}
@@ -2127,7 +2239,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                       <button
                         type="submit"
                         disabled={savingDriver}
-                        className="px-4 py-2 rounded-xl bg-[#FF5000] hover:bg-[#EA580C] text-white text-xs font-bold cursor-pointer shrink-0"
+                        className="px-4 py-2 rounded-xl bg-[var(--brand-primary)] hover:bg-[var(--brand-hover)] text-white text-xs font-bold cursor-pointer shrink-0"
                       >
                         {savingDriver ? 'កំពុងរក្សាទុក...' : 'រក្សាទុកព័ត៌មានដឹក'}
                       </button>
@@ -2184,7 +2296,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                           setSendSuccessOrder(null);
                           setSendModalOpen(true);
                         }}
-                        className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-[#FF5000] to-[#EA580C] hover:opacity-95 text-white text-sm font-extrabold transition cursor-pointer shadow-sm"
+                        className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-[var(--brand-primary)] to-[var(--brand-hover)] hover:opacity-95 text-white text-sm font-extrabold transition cursor-pointer shadow-sm"
                       >
                         <Send className="w-4 h-4" />
                         {selectedOrder.sentToCustomer
@@ -2211,7 +2323,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
               className="min-w-0 lg:col-span-4 bg-white rounded-2xl p-5 border border-stone-200 shadow-xs space-y-3.5"
             >
               <div className="flex items-center gap-2 font-extrabold text-stone-900">
-                <Sparkles className="w-4 h-4 text-[#FF5000]" />
+                <Sparkles className="w-4 h-4 text-[var(--brand-primary)]" />
                 <span>បញ្ចូលទំនិញក្នុងស្តុករបស់ហាង</span>
               </div>
 
@@ -2225,7 +2337,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                   value={newProdTitle}
                   onChange={(e) => setNewProdTitle(e.target.value)}
                   placeholder="ឧ. នំឃុកឃីចន្ទី"
-                  className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm focus:outline-none focus:border-[#FF5000]"
+                  className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm focus:outline-none focus:border-[var(--brand-primary)]"
                 />
               </div>
 
@@ -2233,7 +2345,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                 <label className="block text-xs font-bold text-stone-600 mb-1">
                   ការពិពណ៌នាខ្លី
                 </label>
-                <div className="flex items-center rounded-xl border border-stone-300 bg-white overflow-hidden focus-within:border-[#FF5000]">
+                <div className="flex items-center rounded-xl border border-stone-300 bg-white overflow-hidden focus-within:border-[var(--brand-primary)]">
                   <input
                     type="text"
                     value={newProdSubtitle}
@@ -2264,7 +2376,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                   <label className="block text-xs font-bold text-stone-600 mb-1">
                     តម្លៃលក់រាយ *
                   </label>
-                  <div className="flex items-center rounded-xl border border-stone-300 bg-white overflow-hidden focus-within:border-[#FF5000]">
+                  <div className="flex items-center rounded-xl border border-stone-300 bg-white overflow-hidden focus-within:border-[var(--brand-primary)]">
                     <input
                       type="number"
                       step={priceCurrency === 'USD' ? '0.01' : '100'}
@@ -2284,7 +2396,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                         setNewProdCasePrice((v) => convertCurrencyInput(v, next));
                         setPriceCurrency(next);
                       }}
-                      className="bg-stone-50 border-l border-stone-200 px-2 py-2 text-xs font-extrabold text-[#FF5000] focus:outline-none cursor-pointer shrink-0"
+                      className="bg-stone-50 border-l border-stone-200 px-2 py-2 text-xs font-extrabold text-[var(--brand-primary)] focus:outline-none cursor-pointer shrink-0"
                     >
                       <option value="USD">$</option>
                       <option value="KHR">៛</option>
@@ -2302,7 +2414,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                   <label className="block text-xs font-bold text-stone-600 mb-1">
                     ចំនួនស្តុកចូល *
                   </label>
-                  <div className="flex items-center rounded-xl border border-stone-300 bg-white overflow-hidden focus-within:border-[#FF5000]">
+                  <div className="flex items-center rounded-xl border border-stone-300 bg-white overflow-hidden focus-within:border-[var(--brand-primary)]">
                     <input
                       type="number"
                       min="0"
@@ -2343,7 +2455,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                     value={newProdDozenPrice}
                     onChange={(e) => setNewProdDozenPrice(e.target.value)}
                     placeholder="តម្លៃបោះដុំ ឡូ"
-                    className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm focus:outline-none focus:border-[#FF5000]"
+                    className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm focus:outline-none focus:border-[var(--brand-primary)]"
                   />
                   {newProdDozenPrice && Number(newProdDozenPrice) > 0 && (
                     <div className="text-[11px] text-stone-500 mt-1 font-semibold">
@@ -2364,7 +2476,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                     value={newProdCasePrice}
                     onChange={(e) => setNewProdCasePrice(e.target.value)}
                     placeholder="តម្លៃបោះដុំ កេស"
-                    className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm focus:outline-none focus:border-[#FF5000]"
+                    className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm focus:outline-none focus:border-[var(--brand-primary)]"
                   />
                   {newProdCasePrice && Number(newProdCasePrice) > 0 && (
                     <div className="text-[11px] text-stone-500 mt-1 font-semibold">
@@ -2381,7 +2493,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                   <label className="block text-xs font-bold text-stone-600 mb-1">
                     ចំនួនក្នុង ១ {stockUnit === 'case' ? 'កេស' : 'ឡូ'} (រាយ) *
                   </label>
-                  <div className="flex items-center rounded-xl border border-stone-300 bg-white overflow-hidden focus-within:border-[#FF5000]">
+                  <div className="flex items-center rounded-xl border border-stone-300 bg-white overflow-hidden focus-within:border-[var(--brand-primary)]">
                     <input
                       type="number"
                       min="1"
@@ -2416,7 +2528,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                 <label className="block text-xs font-bold text-stone-600 mb-1">
                   ប្រេន / បញ្ជីទំនិញ (Brand)
                 </label>
-                <div className="flex items-center rounded-xl border border-stone-300 bg-white overflow-hidden focus-within:border-[#FF5000]">
+                <div className="flex items-center rounded-xl border border-stone-300 bg-white overflow-hidden focus-within:border-[var(--brand-primary)]">
                   <input
                     type="text"
                     value={newProdBrand}
@@ -2458,7 +2570,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
                   disabled={uploadingImage}
-                  className="w-full p-3 rounded-2xl border-2 border-dashed border-orange-300 hover:border-[#FF5000] bg-orange-50/50 hover:bg-orange-50 transition flex items-center gap-3.5 text-left cursor-pointer"
+                  className="w-full p-3 rounded-2xl border-2 border-dashed border-orange-300 hover:border-[var(--brand-primary)] bg-orange-50/50 hover:bg-orange-50 transition flex items-center gap-3.5 text-left cursor-pointer"
                 >
                   <div className="w-16 h-16 rounded-xl overflow-hidden border border-stone-200 bg-white shrink-0 flex items-center justify-center">
                     {newProdImage ? (
@@ -2468,11 +2580,11 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                         className="w-full h-full object-cover"
                       />
                     ) : (
-                      <ImagePlus className="w-6 h-6 text-[#FF5000]" />
+                      <ImagePlus className="w-6 h-6 text-[var(--brand-primary)]" />
                     )}
                   </div>
                   <div className="flex-1 min-w-0">
-                    <div className="text-xs font-extrabold text-[#FF5000] flex items-center gap-1.5">
+                    <div className="text-xs font-extrabold text-[var(--brand-primary)] flex items-center gap-1.5">
                       {uploadingImage ? (
                         <>
                           <Upload className="w-4 h-4 animate-bounce" />
@@ -2500,7 +2612,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
               <button
                 type="submit"
                 disabled={creatingProduct}
-                className="w-full py-2.5 rounded-xl bg-[#FF5000] hover:bg-[#EA580C] text-white font-extrabold text-sm flex items-center justify-center gap-1.5 cursor-pointer shadow"
+                className="w-full py-2.5 rounded-xl bg-[var(--brand-primary)] hover:bg-[var(--brand-hover)] text-white font-extrabold text-sm flex items-center justify-center gap-1.5 cursor-pointer shadow"
               >
                 <Plus className="w-4 h-4" />
                 {creatingProduct ? 'កំពុងបញ្ចូល...' : 'ដាក់លក់ក្នុងស្តុកហាង'}
@@ -2535,13 +2647,13 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                         }
                       }}
                       placeholder="បន្ថែមប្រេនថ្មី..."
-                      className="w-36 sm:w-44 px-2.5 py-1 rounded-xl border border-stone-300 text-xs focus:outline-none focus:border-[#FF5000]"
+                      className="w-36 sm:w-44 px-2.5 py-1 rounded-xl border border-stone-300 text-xs focus:outline-none focus:border-[var(--brand-primary)]"
                     />
                     <button
                       type="button"
                       disabled={savingBrands || !newBrandInput.trim()}
                       onClick={handleAddBrand}
-                      className="px-2.5 py-1 rounded-xl bg-stone-900 hover:bg-[#FF5000] text-white text-xs font-bold cursor-pointer disabled:opacity-40"
+                      className="px-2.5 py-1 rounded-xl bg-stone-900 hover:bg-[var(--brand-primary)] text-white text-xs font-bold cursor-pointer disabled:opacity-40"
                     >
                       + បង្កើតប្រេន
                     </button>
@@ -2554,7 +2666,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                     onClick={() => setSellerBrandFilter('all')}
                     className={`px-3 py-1 rounded-xl text-xs font-bold whitespace-nowrap border cursor-pointer transition ${
                       sellerBrandFilter === 'all'
-                        ? 'bg-[#FF5000] text-white border-[#FF5000]'
+                        ? 'bg-[var(--brand-primary)] text-white border-[var(--brand-primary)]'
                         : 'bg-stone-50 text-stone-700 border-stone-200 hover:border-orange-300'
                     }`}
                   >
@@ -2570,7 +2682,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                         key={brand}
                         className={`inline-flex items-center rounded-xl text-xs font-bold whitespace-nowrap border transition ${
                           active
-                            ? 'bg-[#FF5000] text-white border-[#FF5000]'
+                            ? 'bg-[var(--brand-primary)] text-white border-[var(--brand-primary)]'
                             : 'bg-stone-50 text-stone-700 border-stone-200 hover:border-orange-300'
                         }`}
                       >
@@ -2632,13 +2744,13 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                               {prod.title}
                             </span>
                             {prod.brand && (
-                              <span className="px-2 py-0.5 rounded-full bg-orange-50 text-[#FF5000] border border-orange-200 text-[10px] font-bold">
+                              <span className="px-2 py-0.5 rounded-full bg-orange-50 text-[var(--brand-primary)] border border-orange-200 text-[10px] font-bold">
                                 {prod.brand}
                               </span>
                             )}
                           </div>
                           <div className="text-xs text-stone-500 mt-0.5 flex flex-wrap items-center gap-2">
-                            <span className="font-extrabold text-[#FF5000]">
+                            <span className="font-extrabold text-[var(--brand-primary)]">
                               {formatUSD(prod.price)} / រាយ
                             </span>
                             <span className="font-semibold text-stone-600">
@@ -2679,7 +2791,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                                 stock: (prod.stock || 0) + (prod.unitsPerPack || 1),
                               })
                             }
-                            className="px-2.5 py-1.5 rounded-xl bg-orange-50 hover:bg-orange-100 text-[#FF5000] border border-orange-200 text-[11px] font-extrabold cursor-pointer"
+                            className="px-2.5 py-1.5 rounded-xl bg-orange-50 hover:bg-orange-100 text-[var(--brand-primary)] border border-orange-200 text-[11px] font-extrabold cursor-pointer"
                             title={`ថែម ១ ${prod.stockUnit === 'case' ? 'កេស' : 'ឡូ'}`}
                           >
                             +១ {prod.stockUnit === 'case' ? 'កេស' : 'ឡូ'}
@@ -2693,7 +2805,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                                 stock: Math.max(0, (prod.stock || 0) - 1),
                               })
                             }
-                            className="p-1.5 text-stone-600 hover:text-[#FF5000] cursor-pointer"
+                            className="p-1.5 text-stone-600 hover:text-[var(--brand-primary)] cursor-pointer"
                           >
                             <Minus className="w-3.5 h-3.5" />
                           </button>
@@ -2707,7 +2819,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                                 stock: (prod.stock || 0) + 1,
                               })
                             }
-                            className="p-1.5 text-stone-600 hover:text-[#FF5000] cursor-pointer"
+                            className="p-1.5 text-stone-600 hover:text-[var(--brand-primary)] cursor-pointer"
                           >
                             <Plus className="w-3.5 h-3.5" />
                           </button>
@@ -2740,7 +2852,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                           type="button"
                           onClick={() => openEditProductModal(prod)}
                           title="កែប្រែទំនិញ & តម្លៃ"
-                          className="p-2 rounded-xl text-stone-500 hover:text-[#FF5000] hover:bg-orange-50 cursor-pointer flex items-center gap-1 text-xs font-bold"
+                          className="p-2 rounded-xl text-stone-500 hover:text-[var(--brand-primary)] hover:bg-orange-50 cursor-pointer flex items-center gap-1 text-xs font-bold"
                         >
                           <Pencil className="w-4 h-4" />
                           <span className="hidden sm:inline">កែប្រែ</span>
@@ -2769,7 +2881,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
               <div className="bg-white rounded-2xl p-4 border border-stone-200 shadow-xs space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2 font-extrabold text-stone-900 text-sm">
-                    <Truck className="w-4 h-4 text-[#FF5000]" />
+                    <Truck className="w-4 h-4 text-[var(--brand-primary)]" />
                     <span>តាមដាន & ចាត់ចែងការដឹកជញ្ជូន ({filteredDeliveryOrders.length})</span>
                   </div>
                   <div className="flex items-center bg-stone-50 rounded-xl border border-stone-200 px-3 py-1.5 w-full sm:w-64">
@@ -2829,7 +2941,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                         <div className="flex flex-wrap items-start justify-between gap-2">
                           <div>
                             <div className="flex flex-wrap items-center gap-2">
-                              <span className="font-mono font-extrabold text-sm text-[#FF5000]">
+                              <span className="font-mono font-extrabold text-sm text-[var(--brand-primary)]">
                                 {ord.invoiceNumber}
                               </span>
                               <span
@@ -2840,7 +2952,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                               </span>
                             </div>
                             <div className="text-xs text-stone-700 font-bold mt-1">
-                              {ord.customer?.name} · <span className="text-[#FF5000]">{ord.customer?.phone}</span>
+                              {ord.customer?.name} · <span className="text-[var(--brand-primary)]">{ord.customer?.phone}</span>
                             </div>
                           </div>
 
@@ -2887,7 +2999,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                               onClick={() => handleStatusChange(ord.id, st.id)}
                               className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition ${
                                 ord.status === st.id
-                                  ? 'bg-[#FF5000] text-white border-[#FF5000]'
+                                  ? 'bg-[var(--brand-primary)] text-white border-[var(--brand-primary)]'
                                   : 'bg-white text-stone-600 border-stone-200 hover:border-orange-300'
                               }`}
                             >
@@ -2899,7 +3011,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                         {/* Driver / Tracking Input + View Invoice */}
                         <div className="flex flex-col sm:flex-row gap-2 pt-2 border-t border-stone-100">
                           <div className="flex-1 flex items-center gap-2 bg-stone-50 border border-stone-200 rounded-xl px-3 py-1.5">
-                            <Truck className="w-3.5 h-3.5 text-[#FF5000] shrink-0" />
+                            <Truck className="w-3.5 h-3.5 text-[var(--brand-primary)] shrink-0" />
                             <input
                               type="text"
                               value={draftVal}
@@ -2918,7 +3030,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                               type="button"
                               disabled={savingDriverId === ord.id}
                               onClick={() => handleSaveCardDriverInfo(ord)}
-                              className="px-3 py-1.5 rounded-xl bg-stone-900 hover:bg-[#FF5000] text-white text-xs font-bold cursor-pointer transition"
+                              className="px-3 py-1.5 rounded-xl bg-stone-900 hover:bg-[var(--brand-primary)] text-white text-xs font-bold cursor-pointer transition"
                             >
                               {savingDriverId === ord.id ? 'កំពុងរក្សា...' : 'រក្សាទុកអ្នកដឹក'}
                             </button>
@@ -2928,7 +3040,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                                 handleSelectOrder(ord);
                                 setActiveTab('invoices');
                               }}
-                              className="px-3 py-1.5 rounded-xl bg-orange-50 hover:bg-orange-100 text-[#FF5000] border border-orange-200 text-xs font-bold cursor-pointer"
+                              className="px-3 py-1.5 rounded-xl bg-orange-50 hover:bg-orange-100 text-[var(--brand-primary)] border border-orange-200 text-xs font-bold cursor-pointer"
                             >
                               វិក្កយបត្រ
                             </button>
@@ -2948,7 +3060,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
             >
               <div className="border-b border-stone-100 pb-3">
                 <h3 className="font-extrabold text-stone-900 text-sm flex items-center gap-2">
-                  <Settings className="w-4 h-4 text-[#FF5000]" />
+                  <Settings className="w-4 h-4 text-[var(--brand-primary)]" />
                   កំណត់សេវា & ថ្លៃដឹកជញ្ជូនហាង
                 </h3>
                 <p className="text-[11px] text-stone-500 mt-0.5">
@@ -2978,7 +3090,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                       freeShippingMin: e.target.value,
                     }))
                   }
-                  className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm font-bold focus:outline-none focus:border-[#FF5000]"
+                  className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm font-bold focus:outline-none focus:border-[var(--brand-primary)]"
                 />
                 <p className="text-[10px] text-stone-400 mt-1">
                   ដាក់លេខ 0 ប្រសិនបើមិនមានការដឹកឥតគិតថ្លៃ
@@ -3012,7 +3124,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                               ),
                             }));
                           }}
-                          className="accent-[#FF5000]"
+                          className="accent-[var(--brand-primary)]"
                         />
                         <span>{m.enabled !== false ? 'បើកប្រើ' : 'បិទ'}</span>
                       </label>
@@ -3082,7 +3194,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
               <button
                 type="submit"
                 disabled={savingDeliveryCfg}
-                className="w-full py-2.5 rounded-xl bg-[#FF5000] hover:bg-[#EA580C] text-white font-extrabold text-xs sm:text-sm cursor-pointer shadow"
+                className="w-full py-2.5 rounded-xl bg-[var(--brand-primary)] hover:bg-[var(--brand-hover)] text-white font-extrabold text-xs sm:text-sm cursor-pointer shadow"
               >
                 {savingDeliveryCfg ? 'កំពុងរក្សាទុក...' : 'រក្សាទុកការកំណត់ដឹកជញ្ជូន'}
               </button>
@@ -3096,7 +3208,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
             <form onSubmit={handleSaveShopSettings} className="space-y-5">
               <div className="border-b border-stone-200 pb-4">
                 <h2 className="text-lg font-extrabold text-stone-900 flex items-center gap-2">
-                  <Store className="w-5 h-5 text-[#FF5000]" />
+                  <Store className="w-5 h-5 text-[var(--brand-primary)]" />
                   ព័ត៌មានអាជីវកម្ម & គណនីធនាគារឯកជន
                 </h2>
                 <p className="text-xs text-stone-500 mt-0.5">
@@ -3191,7 +3303,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                 <button
                   type="button"
                   onClick={() => editShopLogoRef.current?.click()}
-                  className="inline-flex items-center gap-3 p-3 rounded-2xl border-2 border-dashed border-stone-300 hover:border-[#FF5000] bg-stone-50 cursor-pointer"
+                  className="inline-flex items-center gap-3 p-3 rounded-2xl border-2 border-dashed border-stone-300 hover:border-[var(--brand-primary)] bg-stone-50 cursor-pointer"
                 >
                   {shopProfile.logo ? (
                     <img
@@ -3200,7 +3312,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                       className="w-12 h-12 rounded-xl object-cover border border-stone-200"
                     />
                   ) : (
-                    <div className="w-12 h-12 rounded-xl bg-orange-100 text-[#FF5000] flex items-center justify-center">
+                    <div className="w-12 h-12 rounded-xl bg-orange-100 text-[var(--brand-primary)] flex items-center justify-center">
                       <ImagePlus className="w-5 h-5" />
                     </div>
                   )}
@@ -3211,8 +3323,67 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
               </div>
 
               <div className="pt-4 border-t border-stone-200 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-extrabold text-stone-900 flex items-center gap-1.5">
+                      <Palette className="w-4 h-4 text-[var(--brand-primary)]" />
+                      ពណ៌ & រចនាបទអេប (៦ ជម្រើស)
+                    </h3>
+                    <p className="text-[11px] text-stone-500 mt-0.5">
+                      ប្តូរពណ៌ទាំងផ្ទាំងអ្នកលក់ និងផ្ទាំងហាងសម្រាប់អតិថិជន
+                    </p>
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                  {APP_THEMES.map((theme) => {
+                    const selected = activeTheme.id === theme.id;
+                    return (
+                      <button
+                        key={theme.id}
+                        type="button"
+                        onClick={() => handleSelectTheme(theme.id)}
+                        className={`text-left p-3 rounded-2xl border-2 transition cursor-pointer flex flex-col justify-between gap-2 ${
+                          selected
+                            ? 'border-[var(--brand-primary)] bg-amber-50/50 shadow-sm'
+                            : 'border-stone-200 bg-white hover:border-stone-300'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5">
+                            {theme.swatches.map((hex, i) => (
+                              <span
+                                key={i}
+                                style={{ backgroundColor: hex }}
+                                className="w-5 h-5 rounded-full border border-stone-200 shadow-xs"
+                              />
+                            ))}
+                          </div>
+                          {theme.isKhmerStyle ? (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-extrabold">
+                              <Crown className="w-3 h-3" />
+                              រចនាបទខ្មែរ
+                            </span>
+                          ) : selected ? (
+                            <CheckCircle2 className="w-4 h-4 text-[var(--brand-primary)]" />
+                          ) : null}
+                        </div>
+                        <div>
+                          <div className="text-xs font-extrabold text-stone-900">
+                            {theme.name}
+                          </div>
+                          <div className="text-[11px] text-stone-500 mt-0.5 leading-snug">
+                            {theme.subtitle}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="pt-4 border-t border-stone-200 space-y-3">
                 <h3 className="text-sm font-extrabold text-stone-900 flex items-center gap-1.5">
-                  <Landmark className="w-4 h-4 text-[#FF5000]" />
+                  <Landmark className="w-4 h-4 text-[var(--brand-primary)]" />
                   QR Code ធនាគារ (ABA / KHQR) របស់អ្នក (សម្រាប់ភ្ជាប់ក្នុងវិក្កយបត្រ)
                 </h3>
                 <div className="flex flex-wrap items-center gap-3">
@@ -3231,7 +3402,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                   <button
                     type="button"
                     onClick={() => qrFileInputRef.current?.click()}
-                    className="flex-1 min-w-[240px] p-3 rounded-2xl border-2 border-dashed border-amber-300 hover:border-[#FF5000] bg-amber-50/50 flex items-center gap-3 text-left cursor-pointer"
+                    className="flex-1 min-w-[240px] p-3 rounded-2xl border-2 border-dashed border-amber-300 hover:border-[var(--brand-primary)] bg-amber-50/50 flex items-center gap-3 text-left cursor-pointer"
                   >
                     {bankAccount.qrImage ? (
                       <img
@@ -3245,7 +3416,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                       </div>
                     )}
                     <div>
-                      <div className="text-xs font-extrabold text-[#FF5000]">
+                      <div className="text-xs font-extrabold text-[var(--brand-primary)]">
                         {bankAccount.qrImage
                           ? 'ប្តូររូប QR Code (ABA / KHQR)'
                           : 'ចុចជ្រើសរូប QR Code ពីអាល់ប៊ុម'}
@@ -3309,7 +3480,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                 <button
                   type="submit"
                   disabled={savingShop}
-                  className="px-6 py-2.5 rounded-xl bg-[#FF5000] hover:bg-[#EA580C] text-white text-sm font-extrabold shadow cursor-pointer"
+                  className="px-6 py-2.5 rounded-xl bg-[var(--brand-primary)] hover:bg-[var(--brand-hover)] text-white text-sm font-extrabold shadow cursor-pointer"
                 >
                   {savingShop ? 'កំពុងអ៊ីនគ្រីប & រក្សាទុក...' : 'រក្សាទុកព័ត៌មានអាជីវកម្ម'}
                 </button>
@@ -3323,7 +3494,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
       {sendModalOpen && selectedOrder && (
         <div className="no-print fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
           <div className="bg-white rounded-3xl max-w-xl w-full shadow-2xl border border-stone-200 overflow-hidden my-6">
-            <div className="px-6 py-4 bg-gradient-to-r from-[#FF5000] to-[#EA580C] text-white flex items-center justify-between">
+            <div className="px-6 py-4 bg-gradient-to-r from-[var(--brand-primary)] to-[var(--brand-hover)] text-white flex items-center justify-between">
               <div>
                 <h2 className="text-base sm:text-lg font-extrabold flex items-center gap-2">
                   <Landmark className="w-5 h-5" />
@@ -3357,7 +3528,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                     ({selectedOrder.customer?.phone})
                   </span>
                 </div>
-                <span className="font-extrabold text-[#FF5000] text-sm">
+                <span className="font-extrabold text-[var(--brand-primary)] text-sm">
                   {formatUSD(selectedOrder.grandTotal)}
                 </span>
               </div>
@@ -3467,7 +3638,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                       type="button"
                       onClick={() => qrFileInputRef.current?.click()}
                       disabled={uploadingQr}
-                      className="flex-1 p-3 rounded-2xl border-2 border-dashed border-amber-300 hover:border-[#FF5000] bg-amber-50/50 flex items-center gap-3 text-left cursor-pointer"
+                      className="flex-1 p-3 rounded-2xl border-2 border-dashed border-amber-300 hover:border-[var(--brand-primary)] bg-amber-50/50 flex items-center gap-3 text-left cursor-pointer"
                     >
                       {bankAccount.qrImage ? (
                         <img
@@ -3481,7 +3652,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                         </div>
                       )}
                       <div>
-                        <div className="text-xs font-extrabold text-[#FF5000]">
+                        <div className="text-xs font-extrabold text-[var(--brand-primary)]">
                           {uploadingQr
                             ? 'កំពុងបញ្ចូល QR...'
                             : bankAccount.qrImage
@@ -3525,7 +3696,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
               <button
                 type="submit"
                 disabled={sendingInvoice}
-                className="w-full py-3 rounded-2xl bg-gradient-to-r from-[#FF5000] to-[#EA580C] text-white font-extrabold text-sm shadow-md hover:opacity-95 cursor-pointer flex items-center justify-center gap-2"
+                className="w-full py-3 rounded-2xl bg-gradient-to-r from-[var(--brand-primary)] to-[var(--brand-hover)] text-white font-extrabold text-sm shadow-md hover:opacity-95 cursor-pointer flex items-center justify-center gap-2"
               >
                 <Send className="w-4 h-4" />
                 {sendingInvoice
@@ -3591,7 +3762,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
           >
             <div className="bg-stone-900 text-white px-5 py-4 flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-[#FF5000] flex items-center justify-center">
+                <div className="w-9 h-9 rounded-xl bg-[var(--brand-primary)] flex items-center justify-center">
                   <Pencil className="w-4 h-4 text-white" />
                 </div>
                 <div>
@@ -3627,7 +3798,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                   onChange={(e) =>
                     setEditProdForm((prev) => ({ ...prev, title: e.target.value }))
                   }
-                  className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm focus:outline-none focus:border-[#FF5000]"
+                  className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm focus:outline-none focus:border-[var(--brand-primary)]"
                 />
               </div>
 
@@ -3635,7 +3806,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                 <label className="block text-xs font-bold text-stone-600 mb-1">
                   ការពិពណ៌នាខ្លី
                 </label>
-                <div className="flex items-center rounded-xl border border-stone-300 bg-white overflow-hidden focus-within:border-[#FF5000]">
+                <div className="flex items-center rounded-xl border border-stone-300 bg-white overflow-hidden focus-within:border-[var(--brand-primary)]">
                   <input
                     type="text"
                     value={editProdForm.subtitle}
@@ -3675,7 +3846,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                   <label className="block text-xs font-bold text-stone-600 mb-1">
                     តម្លៃលក់រាយ *
                   </label>
-                  <div className="flex items-center rounded-xl border border-stone-300 bg-white overflow-hidden focus-within:border-[#FF5000]">
+                  <div className="flex items-center rounded-xl border border-stone-300 bg-white overflow-hidden focus-within:border-[var(--brand-primary)]">
                     <input
                       type="number"
                       step={editProdForm.currency === 'USD' ? '0.01' : '100'}
@@ -3702,7 +3873,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                           casePrice: convertCurrencyInput(prev.casePrice, next),
                         }));
                       }}
-                      className="bg-stone-50 border-l border-stone-200 px-2 py-2 text-xs font-extrabold text-[#FF5000] focus:outline-none cursor-pointer shrink-0"
+                      className="bg-stone-50 border-l border-stone-200 px-2 py-2 text-xs font-extrabold text-[var(--brand-primary)] focus:outline-none cursor-pointer shrink-0"
                     >
                       <option value="USD">$</option>
                       <option value="KHR">៛</option>
@@ -3721,7 +3892,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                   <label className="block text-xs font-bold text-stone-600 mb-1">
                     ប្រេន / បញ្ជីទំនិញ (Brand)
                   </label>
-                  <div className="flex items-center rounded-xl border border-stone-300 bg-white overflow-hidden focus-within:border-[#FF5000]">
+                  <div className="flex items-center rounded-xl border border-stone-300 bg-white overflow-hidden focus-within:border-[var(--brand-primary)]">
                     <input
                       type="text"
                       value={editProdForm.brand}
@@ -3776,7 +3947,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                       }))
                     }
                     placeholder="តម្លៃបោះដុំ ១ ឡូ"
-                    className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm focus:outline-none focus:border-[#FF5000]"
+                    className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm focus:outline-none focus:border-[var(--brand-primary)]"
                   />
                   {editProdForm.dozenPrice && Number(editProdForm.dozenPrice) > 0 && (
                     <div className="text-[11px] text-stone-500 mt-1 font-semibold">
@@ -3802,7 +3973,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                       }))
                     }
                     placeholder="តម្លៃបោះដុំ ១ កេស"
-                    className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm focus:outline-none focus:border-[#FF5000]"
+                    className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm focus:outline-none focus:border-[var(--brand-primary)]"
                   />
                   {editProdForm.casePrice && Number(editProdForm.casePrice) > 0 && (
                     <div className="text-[11px] text-stone-500 mt-1 font-semibold">
@@ -3819,7 +3990,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                   <label className="block text-xs font-bold text-stone-600 mb-1">
                     ចំនួនស្តុក ({editProdForm.stockUnit === 'case' ? 'កេស' : editProdForm.stockUnit === 'dozen' ? 'ឡូ' : 'រាយ'}) *
                   </label>
-                  <div className="flex items-center rounded-xl border border-stone-300 bg-white overflow-hidden focus-within:border-[#FF5000]">
+                  <div className="flex items-center rounded-xl border border-stone-300 bg-white overflow-hidden focus-within:border-[var(--brand-primary)]">
                     <input
                       type="number"
                       min="0"
@@ -3887,7 +4058,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                     <label className="block text-xs font-bold text-stone-600 mb-1">
                       ក្នុង ១ {editProdForm.stockUnit === 'case' ? 'កេស' : 'ឡូ'} (រាយ) *
                     </label>
-                    <div className="flex items-center rounded-xl border border-stone-300 bg-white overflow-hidden focus-within:border-[#FF5000]">
+                    <div className="flex items-center rounded-xl border border-stone-300 bg-white overflow-hidden focus-within:border-[var(--brand-primary)]">
                       <input
                         type="number"
                         min="1"
@@ -3956,7 +4127,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                           extraPieces: e.target.value,
                         }))
                       }
-                      className="w-14 px-2 py-0.5 rounded-lg border border-emerald-300 bg-white text-center text-xs font-bold text-stone-800 focus:outline-none focus:border-[#FF5000]"
+                      className="w-14 px-2 py-0.5 rounded-lg border border-emerald-300 bg-white text-center text-xs font-bold text-stone-800 focus:outline-none focus:border-[var(--brand-primary)]"
                     />
                   </div>
                 </div>
@@ -3977,7 +4148,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                   type="button"
                   onClick={() => editFileInputRef.current?.click()}
                   disabled={uploadingEditImage}
-                  className="w-full p-2.5 rounded-2xl border-2 border-dashed border-orange-300 hover:border-[#FF5000] bg-orange-50/50 hover:bg-orange-50 transition flex items-center gap-3 text-left cursor-pointer"
+                  className="w-full p-2.5 rounded-2xl border-2 border-dashed border-orange-300 hover:border-[var(--brand-primary)] bg-orange-50/50 hover:bg-orange-50 transition flex items-center gap-3 text-left cursor-pointer"
                 >
                   <div className="w-14 h-14 rounded-xl overflow-hidden border border-stone-200 bg-white shrink-0 flex items-center justify-center">
                     {editProdForm.image ? (
@@ -3987,10 +4158,10 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                         className="w-full h-full object-cover"
                       />
                     ) : (
-                      <ImagePlus className="w-5 h-5 text-[#FF5000]" />
+                      <ImagePlus className="w-5 h-5 text-[var(--brand-primary)]" />
                     )}
                   </div>
-                  <div className="text-xs font-extrabold text-[#FF5000]">
+                  <div className="text-xs font-extrabold text-[var(--brand-primary)]">
                     {uploadingEditImage
                       ? 'កំពុងអាប់ឡូត & អ៊ីនគ្រីប...'
                       : 'ចុចផ្លាស់ប្តូររូបភាពពីអាល់ប៊ុម'}
@@ -4015,7 +4186,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                 <button
                   type="submit"
                   disabled={savingEditProduct}
-                  className="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-[#FF5000] to-[#FF7A00] text-white font-extrabold text-sm shadow-md hover:opacity-95 cursor-pointer disabled:opacity-60"
+                  className="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-[var(--brand-primary)] to-[#FF7A00] text-white font-extrabold text-sm shadow-md hover:opacity-95 cursor-pointer disabled:opacity-60"
                 >
                   {savingEditProduct ? 'កំពុងរក្សាទុក...' : 'រក្សាទុកការកែប្រែ'}
                 </button>

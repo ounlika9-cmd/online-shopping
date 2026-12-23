@@ -14,7 +14,7 @@ export function KhmerLogo({
           className="w-10 h-10 rounded-xl object-cover border-2 border-amber-200/70 shadow-md bg-white shrink-0"
         />
       ) : (
-        <div className="relative w-10 h-10 rounded-xl bg-gradient-to-br from-[#FF5000] via-[#F97316] to-[#D99B26] p-0.5 shadow-md shrink-0">
+        <div className="relative w-10 h-10 rounded-xl bg-gradient-to-br from-[var(--brand-primary)] via-[var(--brand-hover)] to-[#D99B26] p-0.5 shadow-md shrink-0">
           <div className="w-full h-full rounded-[10px] bg-white/10 backdrop-blur-sm flex items-center justify-center">
             <svg viewBox="0 0 36 36" className="w-6 h-6 text-white" fill="none">
               <path

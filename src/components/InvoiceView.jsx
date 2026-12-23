@@ -74,7 +74,7 @@ export function InvoiceView({
               />
             )}
             <div>
-              <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-orange-50 text-[#FF5000] text-xs font-bold mb-2">
+              <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-orange-50 text-[var(--brand-primary)] text-xs font-bold mb-2">
                 <FileText className="w-3.5 h-3.5" />
                 វិក្កយបត្រស្វ័យប្រវត្តិ (AUTO INVOICE)
               </div>
@@ -92,7 +92,7 @@ export function InvoiceView({
             <div className="text-xs uppercase tracking-wider text-stone-400 font-semibold">
               លេខវិក្កយបត្រ / Invoice No.
             </div>
-            <div className="text-lg sm:text-xl font-extrabold text-[#FF5000] font-mono">
+            <div className="text-lg sm:text-xl font-extrabold text-[var(--brand-primary)] font-mono">
               {order.invoiceNumber}
             </div>
             <div className="flex items-center sm:justify-end gap-1.5 text-xs text-stone-500 mt-1">
@@ -121,11 +121,11 @@ export function InvoiceView({
               {order.customer?.name}
             </div>
             <div className="flex items-center gap-2 text-sm text-stone-700 mt-1.5">
-              <Phone className="w-4 h-4 text-[#FF5000] shrink-0" />
+              <Phone className="w-4 h-4 text-[var(--brand-primary)] shrink-0" />
               <span className="font-medium">{order.customer?.phone}</span>
             </div>
             <div className="flex items-start gap-2 text-sm text-stone-600 mt-1.5">
-              <MapPin className="w-4 h-4 text-[#FF5000] shrink-0 mt-0.5" />
+              <MapPin className="w-4 h-4 text-[var(--brand-primary)] shrink-0 mt-0.5" />
               <span>
                 {order.customer?.province ? `[${order.customer.province}] ` : ''}
                 {order.customer?.address}
@@ -141,7 +141,7 @@ export function InvoiceView({
 
           {/* Delivery Box */}
           <div className="rounded-xl bg-orange-50/60 p-4 border border-orange-200/70">
-            <div className="text-xs font-bold text-[#FF5000] uppercase mb-2 flex items-center gap-1.5">
+            <div className="text-xs font-bold text-[var(--brand-primary)] uppercase mb-2 flex items-center gap-1.5">
               <Truck className="w-3.5 h-3.5" />
               ព័ត៌មានដឹកជញ្ជូន (Delivery)
             </div>
@@ -175,7 +175,7 @@ export function InvoiceView({
         <div className="py-5">
           <div className="flex items-center justify-between mb-3">
             <h3 className="text-sm font-bold text-stone-800 flex items-center gap-1.5">
-              <Package className="w-4 h-4 text-[#FF5000]" />
+              <Package className="w-4 h-4 text-[var(--brand-primary)]" />
               បញ្ជីមុខទំនិញដែលបានកម្មង់ ({order.items?.length || 0} មុខ)
             </h3>
           </div>
@@ -257,7 +257,7 @@ export function InvoiceView({
             <div className="pt-2 border-t border-stone-200 flex justify-between items-baseline">
               <span className="font-bold text-stone-900">សរុបត្រូវបង់:</span>
               <div className="text-right">
-                <div className="text-xl font-extrabold text-[#FF5000]">
+                <div className="text-xl font-extrabold text-[var(--brand-primary)]">
                   {formatUSD(order.grandTotal)}
                 </div>
                 <div className="text-xs font-bold text-stone-500">
@@ -314,7 +314,7 @@ export function InvoiceView({
                   <div className="flex items-center justify-between bg-white rounded-xl px-3 py-2 border border-amber-200/60 gap-2">
                     <span className="text-xs text-stone-500">លេខគណនី:</span>
                     <div className="flex items-center gap-2">
-                      <span className="font-mono font-extrabold text-base text-[#FF5000]">
+                      <span className="font-mono font-extrabold text-base text-[var(--brand-primary)]">
                         {order.bankInfo.accountNumber}
                       </span>
                       <button
@@ -362,7 +362,7 @@ export function InvoiceView({
                     <div className="text-[11px] font-bold text-stone-600 mt-1">
                       បាញ់តាមលេខគណនី
                     </div>
-                    <div className="text-xs font-extrabold text-[#FF5000] mt-0.5">
+                    <div className="text-xs font-extrabold text-[var(--brand-primary)] mt-0.5">
                       {formatUSD(order.grandTotal)}
                     </div>
                   </div>

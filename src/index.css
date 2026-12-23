@@ -1,5 +1,25 @@
 @import "tailwindcss";
 
+:root {
+  --brand-primary: #FF5000;
+  --brand-hover: #EA580C;
+  --brand-soft: #FFF7ED;
+  --brand-soft-border: #FED7AA;
+  --brand-page-bg: #F6F4F0;
+  --brand-seller-header: #1C1917;
+  --brand-store-header: linear-gradient(90deg, #FF5000 0%, #FF6000 50%, #EA580C 100%);
+  --brand-hero: linear-gradient(135deg, #FF5000 0%, #EA580C 55%, #9A3412 100%);
+  --brand-strip: repeating-linear-gradient(
+    45deg,
+    #FF5000 0px,
+    #FF5000 10px,
+    #D99B26 10px,
+    #D99B26 20px,
+    #B91C1C 20px,
+    #B91C1C 30px
+  );
+}
+
 @layer base {
   html,
   body,
@@ -13,6 +33,7 @@
   }
   body {
     font-family: "Kantumruy Pro", "Noto Sans Khmer", system-ui, -apple-system, sans-serif;
+    background-color: var(--brand-page-bg);
   }
 }
 
@@ -55,15 +76,16 @@
 
 /* Khmer subtle kbach pattern border strip */
 .khmer-border-strip {
-  background-image: repeating-linear-gradient(
-    45deg,
-    #FF5000 0px,
-    #FF5000 10px,
-    #D99B26 10px,
-    #D99B26 20px,
-    #B91C1C 20px,
-    #B91C1C 30px
-  );
+  background-image: var(--brand-strip);
+}
+
+/* Subtle traditional Khmer Kbach diamond lattice overlay for Khmer Royal theme */
+.khmer-royal-kbach {
+  background-image:
+    radial-gradient(circle at 12px 12px, rgba(212, 175, 55, 0.16) 2px, transparent 2.5px),
+    linear-gradient(135deg, rgba(212, 175, 55, 0.08) 25%, transparent 25%),
+    linear-gradient(225deg, rgba(212, 175, 55, 0.08) 25%, transparent 25%);
+  background-size: 24px 24px;
 }
 
 /* Clean invoice printing */

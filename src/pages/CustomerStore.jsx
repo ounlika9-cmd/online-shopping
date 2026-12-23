@@ -39,6 +39,7 @@ import {
   formatKHR,
   formatKhmerDate,
   formatUSD,
+  getAppTheme,
 } from '../utils/format';
 import {
   compressImageToDataUrl,
@@ -214,6 +215,18 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
   useEffect(() => {
     localStorage.setItem(ordersStorageKey, JSON.stringify(myOrderKeys));
   }, [myOrderKeys, ordersStorageKey]);
+
+  const activeTheme = useMemo(
+    () => getAppTheme(shopProfile?.themeId),
+    [shopProfile?.themeId]
+  );
+
+  useEffect(() => {
+    const rootStyle = document.documentElement.style;
+    Object.entries(activeTheme.cssVars || {}).forEach(([k, v]) => {
+      rootStyle.setProperty(k, v);
+    });
+  }, [activeTheme]);
 
   const showToast = (msg) => {
     setToastMsg(msg);
@@ -812,7 +825,7 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
     return (
       <div className="min-h-screen bg-[#F6F4F0] flex items-center justify-center p-4">
         <div className="bg-white rounded-3xl p-8 max-w-md w-full text-center border border-stone-200 shadow-lg space-y-4">
-          <Lock className="w-12 h-12 text-[#FF5000] mx-auto" />
+          <Lock className="w-12 h-12 text-[var(--brand-primary)] mx-auto" />
           <h1 className="text-xl font-extrabold text-stone-900">
             មិនអាចបើកហាងនេះបានទេ
           </h1>
@@ -820,7 +833,7 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
           <button
             type="button"
             onClick={() => onNavigateHome?.()}
-            className="px-5 py-2.5 rounded-xl bg-[#FF5000] text-white text-sm font-extrabold cursor-pointer"
+            className="px-5 py-2.5 rounded-xl bg-[var(--brand-primary)] text-white text-sm font-extrabold cursor-pointer"
           >
             ត្រឡប់ទៅទំព័រដើម
           </button>
@@ -830,11 +843,21 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F6F4F0]">
+    <div
+      style={activeTheme.cssVars}
+      className={`min-h-screen flex flex-col bg-[var(--brand-page-bg)] ${
+        activeTheme.isKhmerStyle ? 'khmer-royal-kbach' : ''
+      }`}
+    >
       <div className="h-1.5 w-full khmer-border-strip" />
 
       {/* Private Business Storefront Header (No link to seller or other shops!) */}
-      <header className="sticky top-0 z-30 bg-gradient-to-r from-[#FF5000] via-[#FF6000] to-[#EA580C] text-white shadow-lg">
+      <header
+        style={{ backgroundImage: 'var(--brand-store-header)' }}
+        className={`sticky top-0 z-30 text-white shadow-lg ${
+          activeTheme.isKhmerStyle ? 'khmer-royal-kbach border-b border-amber-300/40' : ''
+        }`}
+      >
         <div className="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center gap-3 sm:gap-5 justify-between">
           <KhmerLogo
             title={shopProfile?.name || 'កំពុងផ្ទុកហាង...'}
@@ -882,12 +905,12 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
             <button
               type="button"
               onClick={() => setCartOpen(true)}
-              className="relative flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white text-[#FF5000] hover:bg-amber-50 transition text-xs sm:text-sm font-extrabold shadow-sm cursor-pointer"
+              className="relative flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white text-[var(--brand-primary)] hover:bg-amber-50 transition text-xs sm:text-sm font-extrabold shadow-sm cursor-pointer"
             >
               <ShoppingCart className="w-4 h-4" />
               <span>កន្ត្រក</span>
               {cartCount > 0 && (
-                <span className="ml-0.5 px-1.5 py-0.5 text-[11px] font-extrabold rounded-full bg-[#FF5000] text-white">
+                <span className="ml-0.5 px-1.5 py-0.5 text-[11px] font-extrabold rounded-full bg-[var(--brand-primary)] text-white">
                   {cartCount}
                 </span>
               )}
@@ -899,7 +922,14 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 py-5 space-y-6">
         {/* Single Business Hero */}
         <section className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-          <div className="min-w-0 lg:col-span-8 relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#FF5000] via-[#EA580C] to-[#9A3412] text-white p-6 sm:p-8 shadow-md">
+          <div
+            style={{ backgroundImage: 'var(--brand-hero)' }}
+            className={`min-w-0 lg:col-span-8 relative overflow-hidden rounded-3xl text-white p-6 sm:p-8 shadow-md ${
+              activeTheme.isKhmerStyle
+                ? 'khmer-royal-kbach border-2 border-amber-300/60'
+                : ''
+            }`}
+          >
             <div className="relative z-10 max-w-xl">
               <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-300/20 border border-amber-200/40 text-amber-100 text-xs font-bold mb-3">
                 <Crown className="w-3.5 h-3.5 text-amber-300" />
@@ -922,7 +952,7 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
 
           <div className="min-w-0 lg:col-span-4 rounded-3xl bg-white p-5 border border-stone-200/80 shadow-sm flex flex-col justify-center gap-3">
             <div className="flex items-start gap-3">
-              <div className="w-11 h-11 rounded-2xl bg-orange-50 text-[#FF5000] flex items-center justify-center shrink-0">
+              <div className="w-11 h-11 rounded-2xl bg-orange-50 text-[var(--brand-primary)] flex items-center justify-center shrink-0">
                 <Truck className="w-6 h-6" />
               </div>
               <div>
@@ -947,7 +977,7 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
               onClick={() => setSelectedBrand('all')}
               className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-2xl text-xs sm:text-sm font-bold whitespace-nowrap transition cursor-pointer border ${
                 selectedBrand === 'all'
-                  ? 'bg-[#FF5000] text-white border-[#FF5000] shadow-sm'
+                  ? 'bg-[var(--brand-primary)] text-white border-[var(--brand-primary)] shadow-sm'
                   : 'bg-white text-stone-700 border-stone-200 hover:border-orange-300'
               }`}
             >
@@ -963,7 +993,7 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
                   onClick={() => setSelectedBrand(brand)}
                   className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-2xl text-xs sm:text-sm font-bold whitespace-nowrap transition cursor-pointer border ${
                     active
-                      ? 'bg-[#FF5000] text-white border-[#FF5000] shadow-sm'
+                      ? 'bg-[var(--brand-primary)] text-white border-[var(--brand-primary)] shadow-sm'
                       : 'bg-white text-stone-700 border-stone-200 hover:border-orange-300'
                   }`}
                 >
@@ -978,7 +1008,7 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
         <section>
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-lg sm:text-xl font-extrabold text-stone-900 flex items-center gap-2">
-              <span className="w-1.5 h-6 rounded-full bg-[#FF5000]" />
+              <span className="w-1.5 h-6 rounded-full bg-[var(--brand-primary)]" />
               ទំនិញក្នុងស្តុករបស់ហាង
             </h2>
             <span className="text-xs font-semibold text-stone-500">
@@ -1038,7 +1068,7 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
                     <div>
                       <h3
                         onClick={() => openProductModal(product)}
-                        className="font-bold text-sm text-stone-900 leading-snug line-clamp-2 cursor-pointer hover:text-[#FF5000]"
+                        className="font-bold text-sm text-stone-900 leading-snug line-clamp-2 cursor-pointer hover:text-[var(--brand-primary)]"
                       >
                         {product.title}
                       </h3>
@@ -1061,7 +1091,7 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
 
                       <div className="mt-1.5 flex items-baseline justify-between gap-1">
                         <div>
-                          <span className="text-lg font-extrabold text-[#FF5000]">
+                          <span className="text-lg font-extrabold text-[var(--brand-primary)]">
                             {formatUSD(product.price)}
                           </span>
                           <div className="text-[11px] font-semibold text-stone-500">
@@ -1075,7 +1105,7 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
                           onClick={() =>
                             addToCart(product, product.variants?.[0], 1)
                           }
-                          className="p-2 rounded-xl bg-orange-50 hover:bg-[#FF5000] text-[#FF5000] hover:text-white border border-orange-200 hover:border-[#FF5000] transition cursor-pointer disabled:opacity-40"
+                          className="p-2 rounded-xl bg-orange-50 hover:bg-[var(--brand-primary)] text-[var(--brand-primary)] hover:text-white border border-orange-200 hover:border-[var(--brand-primary)] transition cursor-pointer disabled:opacity-40"
                         >
                           <ShoppingCart className="w-4 h-4" />
                         </button>
@@ -1130,7 +1160,7 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
               <div className="p-5 sm:p-6 flex flex-col justify-between">
                 <div>
                   <div className="flex items-start justify-between gap-2">
-                    <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-orange-100 text-[#FF5000]">
+                    <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-orange-100 text-[var(--brand-primary)]">
                       {shopProfile?.name}
                     </span>
                     <button
@@ -1171,7 +1201,7 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
                       <>
                         <div className="mt-4 bg-orange-50/70 rounded-2xl p-3 border border-orange-100">
                           <div className="flex items-baseline justify-between gap-2">
-                            <div className="text-2xl font-extrabold text-[#FF5000]">
+                            <div className="text-2xl font-extrabold text-[var(--brand-primary)]">
                               {formatUSD(activeUnitPrice)}
                               <span className="text-xs font-bold text-stone-500 ml-1">
                                 / {currentOpt.label}
@@ -1214,7 +1244,7 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
                                   onClick={() => setSelectedBuyUnit(opt.key)}
                                   className={`py-2 px-2.5 rounded-xl text-center border transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
                                     active
-                                      ? 'bg-[#FF5000] text-white border-[#FF5000] shadow-xs'
+                                      ? 'bg-[var(--brand-primary)] text-white border-[var(--brand-primary)] shadow-xs'
                                       : 'bg-white text-stone-800 border-stone-200 hover:border-orange-300'
                                   }`}
                                 >
@@ -1231,7 +1261,7 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
                                   {!notEnough && (
                                     <div
                                       className={`text-[11px] font-extrabold mt-0.5 ${
-                                        active ? 'text-amber-200' : 'text-[#FF5000]'
+                                        active ? 'text-amber-200' : 'text-[var(--brand-primary)]'
                                       }`}
                                     >
                                       {formatUSD(opt.unitPrice)}
@@ -1324,7 +1354,7 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
                               setActiveProduct(null);
                               setCheckoutOpen(true);
                             }}
-                            className="py-2.5 px-3 rounded-xl bg-gradient-to-r from-[#FF5000] to-[#EA580C] text-white text-xs sm:text-sm font-extrabold shadow cursor-pointer disabled:opacity-40"
+                            className="py-2.5 px-3 rounded-xl bg-gradient-to-r from-[var(--brand-primary)] to-[var(--brand-hover)] text-white text-xs sm:text-sm font-extrabold shadow cursor-pointer disabled:opacity-40"
                           >
                             ទិញភ្លាម
                           </button>
@@ -1345,7 +1375,7 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
           <div className="bg-white w-full max-w-md h-full flex flex-col shadow-2xl">
             <div className="p-4 border-b border-stone-200 flex items-center justify-between bg-stone-50">
               <div className="flex items-center gap-2 font-extrabold text-stone-900">
-                <ShoppingCart className="w-5 h-5 text-[#FF5000]" />
+                <ShoppingCart className="w-5 h-5 text-[var(--brand-primary)]" />
                 <span>កន្ត្រកទំនិញ ({cartCount})</span>
               </div>
               <button
@@ -1384,7 +1414,7 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
                         ជម្រើស: {item.variant}
                       </div>
                       <div className="mt-2 flex items-center justify-between">
-                        <span className="font-extrabold text-[#FF5000] text-sm">
+                        <span className="font-extrabold text-[var(--brand-primary)] text-sm">
                           {formatUSD(item.price * item.quantity)}
                         </span>
                         <div className="flex items-center gap-1.5">
@@ -1435,7 +1465,7 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
                     សរុបទំនិញ:
                   </span>
                   <div className="text-right">
-                    <div className="text-xl font-extrabold text-[#FF5000]">
+                    <div className="text-xl font-extrabold text-[var(--brand-primary)]">
                       {formatUSD(cartSubtotal)}
                     </div>
                     <div className="text-xs text-stone-500">
@@ -1449,7 +1479,7 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
                     setCartOpen(false);
                     setCheckoutOpen(true);
                   }}
-                  className="w-full py-3 rounded-2xl bg-gradient-to-r from-[#FF5000] to-[#EA580C] text-white font-extrabold text-sm shadow-md cursor-pointer"
+                  className="w-full py-3 rounded-2xl bg-gradient-to-r from-[var(--brand-primary)] to-[var(--brand-hover)] text-white font-extrabold text-sm shadow-md cursor-pointer"
                 >
                   បន្តទៅការកម្មង់ & ជ្រើស Delivery →
                 </button>
@@ -1463,7 +1493,7 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
       {checkoutOpen && (
         <div className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
           <div className="bg-white rounded-3xl max-w-2xl w-full shadow-2xl border border-stone-200 overflow-hidden my-6">
-            <div className="px-6 py-4 bg-gradient-to-r from-[#FF5000] to-[#EA580C] text-white flex items-center justify-between">
+            <div className="px-6 py-4 bg-gradient-to-r from-[var(--brand-primary)] to-[var(--brand-hover)] text-white flex items-center justify-between">
               <div>
                 <h2 className="text-lg font-extrabold">បំពេញព័ត៌មានកម្មង់ទំនិញ</h2>
                 <p className="text-xs text-orange-100">
@@ -1491,7 +1521,7 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
 
               <div className="space-y-3">
                 <h3 className="text-sm font-extrabold text-stone-800 flex items-center gap-1.5">
-                  <MapPin className="w-4 h-4 text-[#FF5000]" />
+                  <MapPin className="w-4 h-4 text-[var(--brand-primary)]" />
                   ១. ព័ត៌មានអតិថិជន និងទីតាំងទទួលទំនិញ
                 </h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1537,7 +1567,7 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
 
               <div className="space-y-2.5 pt-3 border-t border-stone-200">
                 <h3 className="text-sm font-extrabold text-stone-800 flex items-center gap-1.5">
-                  <Truck className="w-4 h-4 text-[#FF5000]" />
+                  <Truck className="w-4 h-4 text-[var(--brand-primary)]" />
                   ២. ជម្រើសដឹកជញ្ជូន (Delivery)
                 </h3>
                 {activeDeliveryMethods.map((method) => {
@@ -1554,7 +1584,7 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
                       key={method.id}
                       className={`flex items-center justify-between gap-3 p-3 rounded-2xl border cursor-pointer ${
                         checked
-                          ? 'border-[#FF5000] bg-orange-50/70'
+                          ? 'border-[var(--brand-primary)] bg-orange-50/70'
                           : 'border-stone-200'
                       }`}
                     >
@@ -1564,7 +1594,7 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
                           name="deliveryMethod"
                           checked={checked}
                           onChange={() => setDeliveryMethodId(method.id)}
-                          className="mt-1 accent-[#FF5000]"
+                          className="mt-1 accent-[var(--brand-primary)]"
                         />
                         <div>
                           <div className="text-sm font-bold text-stone-900">
@@ -1596,7 +1626,7 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
 
               <div className="space-y-2 pt-3 border-t border-stone-200">
                 <h3 className="text-sm font-extrabold text-stone-800 flex items-center gap-1.5">
-                  <CreditCard className="w-4 h-4 text-[#FF5000]" />
+                  <CreditCard className="w-4 h-4 text-[var(--brand-primary)]" />
                   ៣. វិធីទូទាត់
                 </h3>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
@@ -1634,7 +1664,7 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
                 </div>
                 <div className="pt-2 border-t border-stone-200 flex justify-between items-baseline">
                   <span className="font-extrabold">សរុបត្រូវបង់:</span>
-                  <span className="text-xl font-extrabold text-[#FF5000]">
+                  <span className="text-xl font-extrabold text-[var(--brand-primary)]">
                     {formatUSD(grandTotal)} ({formatKHR(grandTotal)})
                   </span>
                 </div>
@@ -1643,7 +1673,7 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
               <button
                 type="submit"
                 disabled={submitting}
-                className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-[#FF5000] to-[#EA580C] text-white font-extrabold text-sm shadow-lg cursor-pointer"
+                className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-[var(--brand-primary)] to-[var(--brand-hover)] text-white font-extrabold text-sm shadow-lg cursor-pointer"
               >
                 {submitting ? 'កំពុងអ៊ីនគ្រីប & បញ្ជូន...' : 'បញ្ជាក់ការកម្មង់ឥឡូវនេះ ✓'}
               </button>
@@ -1666,7 +1696,7 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
                     ការកម្មង់ទទួលបានជោគជ័យ!
                   </h2>
                   <p className="text-xs text-stone-600">
-                    វិក្កយបត្រ <strong className="text-[#FF5000]">{placedOrder.invoiceNumber}</strong> ត្រូវបានផ្ញើដោយអ៊ីនគ្រីបទៅផ្ទាំងរបស់ {shopProfile?.name} ហើយ។
+                    វិក្កយបត្រ <strong className="text-[var(--brand-primary)]">{placedOrder.invoiceNumber}</strong> ត្រូវបានផ្ញើដោយអ៊ីនគ្រីបទៅផ្ទាំងរបស់ {shopProfile?.name} ហើយ។
                   </p>
                 </div>
               </div>
@@ -1685,7 +1715,7 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
               <button
                 type="button"
                 onClick={() => setPlacedOrder(null)}
-                className="px-5 py-2 rounded-xl bg-[#FF5000] text-white text-sm font-extrabold cursor-pointer"
+                className="px-5 py-2 rounded-xl bg-[var(--brand-primary)] text-white text-sm font-extrabold cursor-pointer"
               >
                 បន្តទិញទំនិញទៀត
               </button>
@@ -1700,7 +1730,7 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
           <div className="bg-white rounded-3xl max-w-3xl w-full max-h-[85vh] flex flex-col overflow-hidden shadow-2xl">
             <div className="px-6 py-4 border-b border-stone-200 flex items-center justify-between bg-stone-50">
               <div className="font-extrabold text-stone-900 flex items-center gap-2">
-                <ClipboardList className="w-5 h-5 text-[#FF5000]" />
+                <ClipboardList className="w-5 h-5 text-[var(--brand-primary)]" />
                 <span>ការកម្មង់របស់ខ្ញុំ ({myOrders.length})</span>
               </div>
               <button
@@ -1721,7 +1751,7 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
                   <button
                     type="button"
                     onClick={() => setViewingInvoiceOrder(null)}
-                    className="text-xs font-bold text-[#FF5000] hover:underline cursor-pointer"
+                    className="text-xs font-bold text-[var(--brand-primary)] hover:underline cursor-pointer"
                   >
                     ← ត្រឡប់ទៅបញ្ជីការកម្មង់
                   </button>
@@ -1730,7 +1760,7 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
                     viewingInvoiceOrder.paymentStatus !== 'paid' && (
                       <div className="rounded-2xl bg-amber-50/70 border border-amber-200 p-4 space-y-3">
                         <div className="font-extrabold text-xs text-stone-900 flex items-center gap-1.5">
-                          <Landmark className="w-4 h-4 text-[#FF5000]" />
+                          <Landmark className="w-4 h-4 text-[var(--brand-primary)]" />
                           ផ្ញើស្លីបបញ្ជាក់ការបាញ់ប្រាក់ទៅអ្នកលក់
                         </div>
                         <input
@@ -1747,7 +1777,7 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
                             disabled={slipUploading}
                             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-amber-300 text-xs font-bold cursor-pointer"
                           >
-                            <ImagePlus className="w-4 h-4 text-[#FF5000]" />
+                            <ImagePlus className="w-4 h-4 text-[var(--brand-primary)]" />
                             {slipUploading
                               ? 'កំពុងបញ្ចូល...'
                               : slipUrl
@@ -1774,7 +1804,7 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
                             onClick={() =>
                               handleSubmitPaymentProof(viewingInvoiceOrder)
                             }
-                            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#FF5000] text-white text-xs font-extrabold cursor-pointer"
+                            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--brand-primary)] text-white text-xs font-extrabold cursor-pointer"
                           >
                             <Send className="w-3.5 h-3.5" />
                             {submittingProof ? 'កំពុងផ្ញើ...' : 'បញ្ជាក់បានបាញ់ប្រាក់'}
@@ -1801,7 +1831,7 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div>
-                          <span className="font-mono font-extrabold text-[#FF5000]">
+                          <span className="font-mono font-extrabold text-[var(--brand-primary)]">
                             {ord.invoiceNumber}
                           </span>
                           <span className="text-xs text-stone-400 ml-2">
@@ -1833,7 +1863,7 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
                         <button
                           type="button"
                           onClick={() => setViewingInvoiceOrder(ord)}
-                          className="text-xs font-bold px-3.5 py-1.5 rounded-xl bg-orange-50 text-[#FF5000] cursor-pointer"
+                          className="text-xs font-bold px-3.5 py-1.5 rounded-xl bg-orange-50 text-[var(--brand-primary)] cursor-pointer"
                         >
                           {ord.sentToCustomer && ord.paymentStatus === 'awaiting_payment'
                             ? 'មើលកុងធនាគារ & បាញ់ប្រាក់ →'
@@ -1864,7 +1894,7 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
                   </h2>
                   <p className="text-xs text-stone-600">
                     សូមបាញ់ប្រាក់ចូលគណនីធនាគារខាងក្រោមសម្រាប់{' '}
-                    <strong className="text-[#FF5000]">
+                    <strong className="text-[var(--brand-primary)]">
                       {receivedInvoiceOrder.invoiceNumber}
                     </strong>
                   </p>
@@ -1885,7 +1915,7 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
                 receivedInvoiceOrder.paymentStatus !== 'paid' && (
                   <div className="rounded-2xl bg-amber-50/70 border border-amber-200 p-4 space-y-3">
                     <div className="font-extrabold text-xs text-stone-900 flex items-center gap-1.5">
-                      <Landmark className="w-4 h-4 text-[#FF5000]" />
+                      <Landmark className="w-4 h-4 text-[var(--brand-primary)]" />
                       ផ្ញើស្លីបបញ្ជាក់ការបាញ់ប្រាក់ទៅអ្នកលក់
                     </div>
                     <input
@@ -1902,7 +1932,7 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
                         disabled={slipUploading}
                         className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-amber-300 text-xs font-bold cursor-pointer"
                       >
-                        <ImagePlus className="w-4 h-4 text-[#FF5000]" />
+                        <ImagePlus className="w-4 h-4 text-[var(--brand-primary)]" />
                         {slipUploading
                           ? 'កំពុងបញ្ចូល...'
                           : slipUrl
@@ -1929,7 +1959,7 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
                         onClick={() =>
                           handleSubmitPaymentProof(receivedInvoiceOrder)
                         }
-                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#FF5000] text-white text-xs font-extrabold cursor-pointer"
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--brand-primary)] text-white text-xs font-extrabold cursor-pointer"
                       >
                         <Send className="w-3.5 h-3.5" />
                         {submittingProof ? 'កំពុងផ្ញើ...' : 'បញ្ជាក់បានបាញ់ប្រាក់'}
