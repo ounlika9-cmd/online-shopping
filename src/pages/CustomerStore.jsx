@@ -1,0 +1,1662 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Search,
+  ShoppingCart,
+  Store,
+  Sparkles,
+  Crown,
+  Shirt,
+  Headphones,
+  Heart,
+  Home,
+  Coffee,
+  Star,
+  Plus,
+  Minus,
+  Trash2,
+  X,
+  Truck,
+  CheckCircle2,
+  ShieldCheck,
+  ClipboardList,
+  MapPin,
+  CreditCard,
+  PackageCheck,
+  Landmark,
+  ImagePlus,
+  Send,
+  Lock,
+  Package,
+} from 'lucide-react';
+import { KhmerLogo } from '../components/KhmerLogo';
+import { InvoiceView } from '../components/InvoiceView';
+import {
+  CAMBODIA_PROVINCES,
+  EXCHANGE_RATE,
+  ORDER_STATUS_META,
+  PAYMENT_STATUS_META,
+  formatKHR,
+  formatKhmerDate,
+  formatUSD,
+} from '../utils/format';
+import {
+  compressImageToDataUrl,
+  decryptJson,
+  encryptJson,
+  exportAesKeyB64Url,
+  generateAesKey,
+  importAesKeyB64Url,
+  wrapOrderKeyForSeller,
+} from '../utils/crypto';
+
+const ICON_MAP = {
+  Sparkles,
+  Crown,
+  Shirt,
+  Headphones,
+  Heart,
+  Home,
+  Coffee,
+};
+
+function parseHashKeys() {
+  const raw = window.location.hash.replace(/^#/, '');
+  const params = new URLSearchParams(raw);
+  return {
+    catalogKeyB64Url: params.get('k') || '',
+    orderKeyB64Url: params.get('ok') || '',
+  };
+}
+
+export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHome }) {
+  const [hashKeys, setHashKeys] = useState(parseHashKeys);
+  const [shopMeta, setShopMeta] = useState(null); // { id, slug, publicKeyJwk }
+  const [shopProfile, setShopProfile] = useState(null);
+  const [products, setProducts] = useState([]);
+  const [categories, setCategories] = useState([]);
+  const [deliveryMethods, setDeliveryMethods] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [accessError, setAccessError] = useState('');
+
+  const [selectedCategory, setSelectedCategory] = useState('all');
+  const [searchQuery, setSearchQuery] = useState('');
+
+  const cartStorageKey = `pkk_e2ee_cart_${shopSlug || 'default'}`;
+  const ordersStorageKey = `pkk_e2ee_buyer_orders_${shopSlug || 'default'}`;
+
+  const [cart, setCart] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem(`pkk_e2ee_cart_${shopSlug || 'default'}`) || '[]');
+    } catch {
+      return [];
+    }
+  });
+
+  // Stored as [{ orderId, orderKeyB64Url }]
+  const [myOrderKeys, setMyOrderKeys] = useState(() => {
+    try {
+      return JSON.parse(
+        localStorage.getItem(`pkk_e2ee_buyer_orders_${shopSlug || 'default'}`) || '[]'
+      );
+    } catch {
+      return [];
+    }
+  });
+  const [myOrders, setMyOrders] = useState([]);
+
+  // Modals / Drawers
+  const [activeProduct, setActiveProduct] = useState(null);
+  const [selectedVariant, setSelectedVariant] = useState('');
+  const [modalQty, setModalQty] = useState(1);
+
+  const [cartOpen, setCartOpen] = useState(false);
+  const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const [ordersModalOpen, setOrdersModalOpen] = useState(false);
+  const [placedOrder, setPlacedOrder] = useState(null);
+  const [viewingInvoiceOrder, setViewingInvoiceOrder] = useState(null);
+  const [receivedInvoiceOrder, setReceivedInvoiceOrder] = useState(null);
+
+  // Payment slip state
+  const [slipUploading, setSlipUploading] = useState(false);
+  const [slipUrl, setSlipUrl] = useState('');
+  const [slipNote, setSlipNote] = useState('');
+  const [submittingProof, setSubmittingProof] = useState(false);
+  const slipInputRef = useRef(null);
+
+  // Checkout form
+  const [customerName, setCustomerName] = useState('');
+  const [customerPhone, setCustomerPhone] = useState('');
+  const [customerProvince, setCustomerProvince] = useState('ភ្នំពេញ');
+  const [customerAddress, setCustomerAddress] = useState('');
+  const [deliveryMethodId, setDeliveryMethodId] = useState('phnom_penh_express');
+  const [deliveryNote, setDeliveryNote] = useState('');
+  const [paymentMethod, setPaymentMethod] = useState('KHQR / ABA Pay');
+  const [submitting, setSubmitting] = useState(false);
+  const [checkoutError, setCheckoutError] = useState('');
+  const [toastMsg, setToastMsg] = useState('');
+
+  useEffect(() => {
+    const onHash = () => setHashKeys(parseHashKeys());
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
+
+  useEffect(() => {
+    localStorage.setItem(cartStorageKey, JSON.stringify(cart));
+  }, [cart, cartStorageKey]);
+
+  useEffect(() => {
+    localStorage.setItem(ordersStorageKey, JSON.stringify(myOrderKeys));
+  }, [myOrderKeys, ordersStorageKey]);
+
+  const showToast = (msg) => {
+    setToastMsg(msg);
+    setTimeout(() => setToastMsg(''), 2800);
+  };
+
+  const decryptSingleOrder = async (rawOrder, orderKeyB64Url) => {
+    const orderKey = await importAesKeyB64Url(orderKeyB64Url);
+    const body = await decryptJson(orderKey, rawOrder.encryptedOrder);
+    if (!body) return null;
+
+    let bankInfo = null;
+    if (rawOrder.encryptedBankPayload) {
+      const bankDec = await decryptJson(orderKey, rawOrder.encryptedBankPayload);
+      bankInfo = bankDec?.bankInfo || null;
+    }
+
+    let driverInfo = body.delivery?.driverInfo || '';
+    if (rawOrder.encryptedDeliveryUpdate) {
+      const delDec = await decryptJson(orderKey, rawOrder.encryptedDeliveryUpdate);
+      if (delDec?.driverInfo !== undefined) driverInfo = delDec.driverInfo;
+    }
+
+    let paymentProof = null;
+    if (rawOrder.encryptedPaymentProof) {
+      paymentProof = await decryptJson(orderKey, rawOrder.encryptedPaymentProof);
+    }
+
+    return {
+      id: rawOrder.id,
+      shopId: rawOrder.shopId,
+      invoiceNumber: rawOrder.invoiceNumber,
+      createdAt: rawOrder.createdAt,
+      status: rawOrder.status,
+      paymentStatus: rawOrder.paymentStatus,
+      sentToCustomer: rawOrder.sentToCustomer,
+      sentAt: rawOrder.sentAt,
+      orderKeyB64Url,
+      ...body,
+      delivery: { ...(body.delivery || {}), driverInfo },
+      bankInfo,
+      paymentProof,
+    };
+  };
+
+  const loadShopCatalog = async () => {
+    setLoading(true);
+    setAccessError('');
+    try {
+      if (!shopSlug || !hashKeys.catalogKeyB64Url) {
+        setAccessError(
+          'លីងហាងមិនត្រឹមត្រូវ ឬខ្វះសោរសម្ងាត់អ៊ីនគ្រីប — សូមប្រើលីងពេញលេញដែលអ្នកលក់បានផ្ញើឱ្យ!'
+        );
+        setLoading(false);
+        return;
+      }
+
+      const [shopRes, metaRes] = await Promise.all([
+        fetch(`/api/public/shop/${encodeURIComponent(shopSlug)}`),
+        fetch('/api/meta'),
+      ]);
+
+      if (!shopRes.ok) {
+        setAccessError('រកមិនឃើញហាងនេះទេ');
+        setLoading(false);
+        return;
+      }
+
+      const shopData = await shopRes.json();
+      const metaData = await metaRes.json();
+      setCategories(metaData.categories || []);
+      setDeliveryMethods(metaData.deliveryMethods || []);
+      setShopMeta(shopData.shop);
+
+      const catalogKey = await importAesKeyB64Url(hashKeys.catalogKeyB64Url);
+      const prof = await decryptJson(catalogKey, shopData.shop.encryptedProfile);
+      if (!prof) {
+        setAccessError('សោរដោះកូដហាងមិនត្រឹមត្រូវ');
+        setLoading(false);
+        return;
+      }
+      setShopProfile(prof);
+
+      const decryptedProds = [];
+      for (const rp of shopData.products || []) {
+        try {
+          const plain = await decryptJson(catalogKey, rp.encryptedData);
+          if (plain && plain.active !== false) {
+            decryptedProds.push({ id: rp.id, shopId: rp.shopId, ...plain });
+          }
+        } catch {
+          // ignore
+        }
+      }
+      setProducts(decryptedProds);
+    } catch (err) {
+      console.error(err);
+      setAccessError('មិនអាចដោះកូដទិន្នន័យហាងបានទេ — សូមពិនិត្យលីងហាងម្តងទៀត');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadShopCatalog();
+  }, [shopSlug, hashKeys.catalogKeyB64Url]);
+
+  // Load buyer's own encrypted orders from server and decrypt locally
+  const refreshMyOrders = async (keysList) => {
+    const resolved = [];
+    for (const entry of keysList) {
+      try {
+        const res = await fetch(`/api/public/orders/${encodeURIComponent(entry.orderId)}`);
+        if (!res.ok) continue;
+        const data = await res.json();
+        const dec = await decryptSingleOrder(data.order, entry.orderKeyB64Url);
+        if (dec) resolved.push(dec);
+      } catch {
+        // ignore
+      }
+    }
+    resolved.sort(
+      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
+    setMyOrders(resolved);
+    return resolved;
+  };
+
+  useEffect(() => {
+    let activeKeys = [...myOrderKeys];
+    if (invoiceIdParam && hashKeys.orderKeyB64Url) {
+      const exists = activeKeys.some((k) => k.orderId === invoiceIdParam);
+      if (!exists) {
+        activeKeys = [
+          { orderId: invoiceIdParam, orderKeyB64Url: hashKeys.orderKeyB64Url },
+          ...activeKeys,
+        ];
+        setMyOrderKeys(activeKeys);
+      }
+    }
+    if (activeKeys.length > 0) {
+      refreshMyOrders(activeKeys).then((list) => {
+        if (invoiceIdParam) {
+          const target = list.find((o) => o.id === invoiceIdParam);
+          if (target) setReceivedInvoiceOrder(target);
+        }
+      });
+    }
+  }, [invoiceIdParam, hashKeys.orderKeyB64Url]);
+
+  const myOrderKeysRef = useRef(myOrderKeys);
+  myOrderKeysRef.current = myOrderKeys;
+
+  // Live SSE sync for product stock, seller status updates, and sent invoices
+  useEffect(() => {
+    if (!shopMeta?.id) return;
+    const es = new EventSource('/api/notifications/stream');
+
+    es.addEventListener('products-updated', (e) => {
+      try {
+        const data = JSON.parse(e.data);
+        if (data.shopId !== shopMeta.id) return;
+        loadShopCatalog();
+      } catch {
+        // ignore
+      }
+    });
+
+    es.addEventListener('shop-updated', (e) => {
+      try {
+        const data = JSON.parse(e.data);
+        if (data.shopId !== shopMeta.id) return;
+        loadShopCatalog();
+      } catch {
+        // ignore
+      }
+    });
+
+    es.addEventListener('order-updated', async (e) => {
+      try {
+        const { shopId, orderId } = JSON.parse(e.data);
+        if (shopId !== shopMeta.id) return;
+        const entry = myOrderKeysRef.current.find((k) => k.orderId === orderId);
+        if (!entry) return;
+        const updatedList = await refreshMyOrders(myOrderKeysRef.current);
+        const updated = updatedList.find((o) => o.id === orderId);
+        if (updated) {
+          setViewingInvoiceOrder((prev) => (prev?.id === orderId ? updated : prev));
+          setPlacedOrder((prev) => (prev?.id === orderId ? updated : prev));
+          setReceivedInvoiceOrder((prev) => (prev?.id === orderId ? updated : prev));
+        }
+      } catch {
+        // ignore
+      }
+    });
+
+    es.addEventListener('invoice-sent', async (e) => {
+      try {
+        const { shopId, orderId } = JSON.parse(e.data);
+        if (shopId !== shopMeta.id) return;
+        const entry = myOrderKeysRef.current.find((k) => k.orderId === orderId);
+        if (!entry) return;
+        const updatedList = await refreshMyOrders(myOrderKeysRef.current);
+        const updated = updatedList.find((o) => o.id === orderId);
+        if (updated) {
+          setReceivedInvoiceOrder(updated);
+          showToast(
+            `${shopProfile?.name || 'អ្នកលក់'} បានផ្ញើវិក្កយបត្រ ${updated.invoiceNumber} & កុងធនាគារមកហើយ!`
+          );
+        }
+      } catch {
+        // ignore
+      }
+    });
+
+    return () => es.close();
+  }, [shopMeta?.id, shopProfile?.name]);
+
+  const filteredProducts = useMemo(() => {
+    return products.filter((p) => {
+      if (selectedCategory !== 'all' && p.category !== selectedCategory) return false;
+      if (searchQuery.trim()) {
+        const q = searchQuery.trim().toLowerCase();
+        const match =
+          p.title.toLowerCase().includes(q) ||
+          (p.subtitle && p.subtitle.toLowerCase().includes(q));
+        if (!match) return false;
+      }
+      return true;
+    });
+  }, [products, selectedCategory, searchQuery]);
+
+  const cartCount = useMemo(
+    () => cart.reduce((sum, item) => sum + item.quantity, 0),
+    [cart]
+  );
+
+  const cartSubtotal = useMemo(
+    () =>
+      Number(
+        cart.reduce((sum, item) => sum + item.price * item.quantity, 0).toFixed(2)
+      ),
+    [cart]
+  );
+
+  const selectedDelivery = useMemo(
+    () =>
+      deliveryMethods.find((m) => m.id === deliveryMethodId) ||
+      deliveryMethods[0] || { id: 'phnom_penh_express', fee: 1.5, name: '' },
+    [deliveryMethods, deliveryMethodId]
+  );
+
+  const isFreeShipping =
+    selectedDelivery.id !== 'self_pickup' && cartSubtotal >= 35;
+  const deliveryFee = isFreeShipping ? 0 : selectedDelivery.fee || 0;
+  const grandTotal = Number((cartSubtotal + deliveryFee).toFixed(2));
+
+  const openProductModal = (product) => {
+    setActiveProduct(product);
+    setSelectedVariant(product.variants?.[0] || 'ស្តង់ដារ');
+    setModalQty(1);
+  };
+
+  const addToCart = (product, variant, qty = 1) => {
+    const chosenVariant = variant || product.variants?.[0] || 'ស្តង់ដារ';
+    setCart((prev) => {
+      const idx = prev.findIndex(
+        (i) => i.productId === product.id && i.variant === chosenVariant
+      );
+      if (idx >= 0) {
+        const next = [...prev];
+        next[idx] = { ...next[idx], quantity: next[idx].quantity + qty };
+        return next;
+      }
+      return [
+        ...prev,
+        {
+          productId: product.id,
+          title: product.title,
+          variant: chosenVariant,
+          price: product.price,
+          image: product.image,
+          quantity: qty,
+        },
+      ];
+    });
+    showToast(`បានបន្ថែម "${product.title}" ទៅក្នុងកន្ត្រក`);
+  };
+
+  const updateCartQty = (productId, variant, delta) => {
+    setCart((prev) =>
+      prev
+        .map((item) =>
+          item.productId === productId && item.variant === variant
+            ? { ...item, quantity: item.quantity + delta }
+            : item
+        )
+        .filter((item) => item.quantity > 0)
+    );
+  };
+
+  const removeCartItem = (productId, variant) => {
+    setCart((prev) =>
+      prev.filter((i) => !(i.productId === productId && i.variant === variant))
+    );
+  };
+
+  // Encrypt order locally using random orderKey + wrap orderKey with Seller's publicKeyJwk
+  const handlePlaceOrder = async (e) => {
+    e.preventDefault();
+    setCheckoutError('');
+    if (!customerName.trim() || !customerPhone.trim() || !customerAddress.trim()) {
+      setCheckoutError('សូមបំពេញឈ្មោះ លេខទូរស័ព្ទ និងអាសយដ្ឋានដឹកជញ្ជូនឱ្យបានគ្រប់គ្រាន់');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const orderKey = await generateAesKey();
+      const orderKeyB64Url = await exportAesKeyB64Url(orderKey);
+      const catalogKey = await importAesKeyB64Url(hashKeys.catalogKeyB64Url);
+
+      const invoiceItems = cart.map((c) => ({
+        productId: c.productId,
+        title: c.title,
+        variant: c.variant,
+        unitPrice: c.price,
+        quantity: c.quantity,
+        lineTotal: Number((c.price * c.quantity).toFixed(2)),
+        image: c.image,
+      }));
+
+      const orderBody = {
+        shopSnapshot: {
+          id: shopMeta.id,
+          slug: shopMeta.slug,
+          name: shopProfile.name,
+          phone: shopProfile.phone,
+          address: shopProfile.address,
+          logo: shopProfile.logo || '',
+        },
+        customer: {
+          name: customerName.trim(),
+          phone: customerPhone.trim(),
+          province: customerProvince,
+          address: customerAddress.trim(),
+        },
+        paymentMethod,
+        delivery: {
+          methodId: selectedDelivery.id,
+          methodName: selectedDelivery.name,
+          carrier: selectedDelivery.carrier,
+          fee: deliveryFee,
+          originalFee: selectedDelivery.fee,
+          freeShippingApplied: isFreeShipping,
+          estimatedTime: selectedDelivery.estimatedTime,
+          note: deliveryNote.trim(),
+          driverInfo: '',
+        },
+        items: invoiceItems,
+        subtotal: cartSubtotal,
+        deliveryFee,
+        grandTotal,
+        grandTotalKHR: Math.round(grandTotal * EXCHANGE_RATE),
+      };
+
+      const encryptedOrder = await encryptJson(orderKey, orderBody);
+      const encryptedOrderKeyForSeller = await wrapOrderKeyForSeller(
+        shopMeta.publicKeyJwk,
+        orderKeyB64Url
+      );
+
+      // Re-encrypt updated stock/soldCount for ordered products
+      const productUpdates = [];
+      const qtyByProduct = {};
+      for (const c of cart) {
+        qtyByProduct[c.productId] = (qtyByProduct[c.productId] || 0) + c.quantity;
+      }
+      for (const [prodId, qty] of Object.entries(qtyByProduct)) {
+        const prod = products.find((p) => p.id === prodId);
+        if (!prod) continue;
+        const updatedPlain = {
+          title: prod.title,
+          subtitle: prod.subtitle,
+          category: prod.category,
+          price: prod.price,
+          originalPrice: prod.originalPrice,
+          soldCount: (prod.soldCount || 0) + qty,
+          rating: prod.rating,
+          stock: Math.max(0, (prod.stock || 0) - qty),
+          shopName: prod.shopName,
+          badge: prod.badge,
+          variants: prod.variants,
+          image: prod.image,
+          active: prod.active,
+        };
+        const encryptedData = await encryptJson(catalogKey, updatedPlain);
+        productUpdates.push({ productId: prodId, encryptedData });
+      }
+
+      const res = await fetch('/api/public/orders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          shopId: shopMeta.id,
+          encryptedOrder,
+          encryptedOrderKeyForSeller,
+          productUpdates,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setCheckoutError(data.error || 'មានបញ្ហាក្នុងការកម្មង់');
+        return;
+      }
+
+      const fullOrder = {
+        id: data.order.id,
+        shopId: shopMeta.id,
+        invoiceNumber: data.order.invoiceNumber,
+        createdAt: data.order.createdAt,
+        status: data.order.status,
+        paymentStatus: data.order.paymentStatus,
+        sentToCustomer: false,
+        orderKeyB64Url,
+        ...orderBody,
+        bankInfo: null,
+        paymentProof: null,
+      };
+
+      const nextKeys = [
+        { orderId: data.order.id, orderKeyB64Url },
+        ...myOrderKeys,
+      ];
+      setMyOrderKeys(nextKeys);
+      setMyOrders((prev) => [fullOrder, ...prev]);
+      setPlacedOrder(fullOrder);
+      setCart([]);
+      setCheckoutOpen(false);
+      setCartOpen(false);
+      setDeliveryNote('');
+      loadShopCatalog();
+    } catch (err) {
+      console.error(err);
+      setCheckoutError('មានបញ្ហាក្នុងការអ៊ីនគ្រីបការកម្មង់');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleSlipPick = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setSlipUploading(true);
+    try {
+      const dataUrl = await compressImageToDataUrl(file, 640, 0.82);
+      setSlipUrl(dataUrl);
+    } finally {
+      setSlipUploading(false);
+      if (slipInputRef.current) slipInputRef.current.value = '';
+    }
+  };
+
+  const handleSubmitPaymentProof = async (order) => {
+    if (!order?.orderKeyB64Url) return;
+    setSubmittingProof(true);
+    try {
+      const orderKey = await importAesKeyB64Url(order.orderKeyB64Url);
+      const proofPayload = {
+        slipUrl,
+        note: slipNote.trim() || 'បានបាញ់ប្រាក់ចូលកុងធនាគាររួចរាល់',
+        submittedAt: new Date().toISOString(),
+      };
+      const encryptedPaymentProof = await encryptJson(orderKey, proofPayload);
+      const res = await fetch(
+        `/api/public/orders/${encodeURIComponent(order.id)}/payment-proof`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ encryptedPaymentProof }),
+        }
+      );
+      if (res.ok) {
+        const updated = {
+          ...order,
+          paymentStatus: 'proof_submitted',
+          paymentProof: proofPayload,
+        };
+        setMyOrders((prev) =>
+          prev.map((o) => (o.id === order.id ? updated : o))
+        );
+        setViewingInvoiceOrder((prev) => (prev?.id === order.id ? updated : prev));
+        setReceivedInvoiceOrder((prev) => (prev?.id === order.id ? updated : prev));
+        setSlipUrl('');
+        setSlipNote('');
+        showToast('បានផ្ញើស្លីបបញ្ជាក់ការបាញ់ប្រាក់ទៅអ្នកលក់រួចរាល់!');
+      }
+    } finally {
+      setSubmittingProof(false);
+    }
+  };
+
+  if (accessError) {
+    return (
+      <div className="min-h-screen bg-[#F6F4F0] flex items-center justify-center p-4">
+        <div className="bg-white rounded-3xl p-8 max-w-md w-full text-center border border-stone-200 shadow-lg space-y-4">
+          <Lock className="w-12 h-12 text-[#FF5000] mx-auto" />
+          <h1 className="text-xl font-extrabold text-stone-900">
+            មិនអាចបើកហាងនេះបានទេ
+          </h1>
+          <p className="text-xs text-stone-600 leading-relaxed">{accessError}</p>
+          <button
+            type="button"
+            onClick={() => onNavigateHome?.()}
+            className="px-5 py-2.5 rounded-xl bg-[#FF5000] text-white text-sm font-extrabold cursor-pointer"
+          >
+            ត្រឡប់ទៅទំព័រដើម
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen flex flex-col bg-[#F6F4F0]">
+      <div className="h-1.5 w-full khmer-border-strip" />
+
+      {/* Private Business Storefront Header (No link to seller or other shops!) */}
+      <header className="sticky top-0 z-30 bg-gradient-to-r from-[#FF5000] via-[#FF6000] to-[#EA580C] text-white shadow-lg">
+        <div className="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center gap-3 sm:gap-5 justify-between">
+          <KhmerLogo
+            title={shopProfile?.name || 'កំពុងផ្ទុកហាង...'}
+            subtitle={shopProfile?.tagline || 'ហាងទំនិញផ្លូវការ'}
+            logoUrl={shopProfile?.logo || ''}
+          />
+
+          <div className="order-3 lg:order-2 w-full lg:w-auto lg:flex-1 max-w-xl">
+            <div className="flex items-center bg-white rounded-full p-1 shadow-inner border-2 border-amber-300/60">
+              <Search className="w-4 h-4 text-stone-400 ml-3 shrink-0" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="ស្វែងរកទំនិញក្នុងហាងនេះ..."
+                className="w-full px-3 py-1.5 text-sm text-stone-800 placeholder:text-stone-400 focus:outline-none bg-transparent"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  className="p-1 text-stone-400 hover:text-stone-600 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="order-2 lg:order-3 flex items-center gap-2 sm:gap-3">
+            <button
+              type="button"
+              onClick={() => setOrdersModalOpen(true)}
+              className="relative flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/15 hover:bg-white/25 transition text-xs sm:text-sm font-semibold cursor-pointer"
+            >
+              <ClipboardList className="w-4 h-4" />
+              <span className="hidden sm:inline">ការកម្មង់របស់ខ្ញុំ</span>
+              {myOrders.length > 0 && (
+                <span className="px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-amber-300 text-stone-900">
+                  {myOrders.length}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setCartOpen(true)}
+              className="relative flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white text-[#FF5000] hover:bg-amber-50 transition text-xs sm:text-sm font-extrabold shadow-sm cursor-pointer"
+            >
+              <ShoppingCart className="w-4 h-4" />
+              <span>កន្ត្រក</span>
+              {cartCount > 0 && (
+                <span className="ml-0.5 px-1.5 py-0.5 text-[11px] font-extrabold rounded-full bg-[#FF5000] text-white">
+                  {cartCount}
+                </span>
+              )}
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 py-5 space-y-6">
+        {/* Single Business Hero */}
+        <section className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+          <div className="lg:col-span-8 relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#FF5000] via-[#EA580C] to-[#9A3412] text-white p-6 sm:p-8 shadow-md">
+            <div className="relative z-10 max-w-xl">
+              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-300/20 border border-amber-200/40 text-amber-100 text-xs font-bold mb-3">
+                <Crown className="w-3.5 h-3.5 text-amber-300" />
+                ហាងផ្លូវការ · {shopProfile?.name || '...'}
+              </div>
+              <h1 className="text-2xl sm:text-3xl font-extrabold leading-tight">
+                សូមស្វាគមន៍មកកាន់ {shopProfile?.name || 'ហាងរបស់យើង'}
+              </h1>
+              <p className="mt-2.5 text-sm sm:text-base text-orange-100 leading-relaxed">
+                {shopProfile?.tagline}
+                {shopProfile?.phone ? ` · ទូរស័ព្ទ: ${shopProfile.phone}` : ''}
+                {shopProfile?.address ? ` · ទីតាំង: ${shopProfile.address}` : ''}
+              </p>
+              <div className="mt-4 inline-flex items-center gap-2 text-xs font-bold bg-black/20 px-3 py-1.5 rounded-full text-emerald-200">
+                <ShieldCheck className="w-4 h-4" />
+                ព័ត៌មានកម្មង់របស់អ្នកត្រូវបានអ៊ីនគ្រីបឯកជនសម្រាប់តែហាងនេះប៉ុណ្ណោះ
+              </div>
+            </div>
+          </div>
+
+          <div className="lg:col-span-4 rounded-3xl bg-white p-5 border border-stone-200/80 shadow-sm flex flex-col justify-center gap-3">
+            <div className="flex items-start gap-3">
+              <div className="w-11 h-11 rounded-2xl bg-orange-50 text-[#FF5000] flex items-center justify-center shrink-0">
+                <Truck className="w-6 h-6" />
+              </div>
+              <div>
+                <h3 className="font-extrabold text-stone-900 text-sm">
+                  សេវាដឹកជញ្ជូន Grab · Nham24 · វីរៈប៊ុនថាំ · J&T
+                </h3>
+                <p className="text-xs text-stone-500 mt-1">
+                  ដឹកជញ្ជូនឥតគិតថ្លៃ ពេលកម្មង់ចាប់ពី $35 ឡើងទៅ!
+                </p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Category Filter */}
+        <section className="flex items-center gap-2 overflow-x-auto pb-1">
+          {categories.map((cat) => {
+            const Icon = ICON_MAP[cat.icon] || Sparkles;
+            const active = selectedCategory === cat.id;
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => setSelectedCategory(cat.id)}
+                className={`inline-flex items-center gap-2 px-4 py-2 rounded-2xl text-xs sm:text-sm font-bold whitespace-nowrap transition cursor-pointer border ${
+                  active
+                    ? 'bg-[#FF5000] text-white border-[#FF5000] shadow-sm'
+                    : 'bg-white text-stone-700 border-stone-200 hover:border-orange-300'
+                }`}
+              >
+                <Icon className="w-4 h-4" />
+                <span>{cat.label}</span>
+              </button>
+            );
+          })}
+        </section>
+
+        {/* Products Grid */}
+        <section>
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="text-lg sm:text-xl font-extrabold text-stone-900 flex items-center gap-2">
+              <span className="w-1.5 h-6 rounded-full bg-[#FF5000]" />
+              ទំនិញក្នុងស្តុករបស់ហាង
+            </h2>
+            <span className="text-xs font-semibold text-stone-500">
+              {filteredProducts.length} មុខទំនិញ
+            </span>
+          </div>
+
+          {loading ? (
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
+              {[...Array(4)].map((_, i) => (
+                <div
+                  key={i}
+                  className="bg-white rounded-2xl p-3 border border-stone-200 animate-pulse h-72"
+                />
+              ))}
+            </div>
+          ) : filteredProducts.length === 0 ? (
+            <div className="bg-white rounded-3xl p-12 text-center border border-stone-200 text-stone-500">
+              <Package className="w-12 h-12 mx-auto mb-2 opacity-30" />
+              <p className="font-bold">ហាងនេះមិនទាន់មានទំនិញដាក់លក់នៅឡើយទេ</p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4">
+              {filteredProducts.map((product) => (
+                <div
+                  key={product.id}
+                  className="group bg-white rounded-2xl border border-stone-200/90 hover:border-orange-300 shadow-sm hover:shadow-lg transition-all overflow-hidden flex flex-col"
+                >
+                  <div
+                    onClick={() => openProductModal(product)}
+                    className="relative aspect-square bg-stone-50 overflow-hidden cursor-pointer flex items-center justify-center"
+                  >
+                    {product.image ? (
+                      <img
+                        src={product.image}
+                        alt={product.title}
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                      />
+                    ) : (
+                      <Package className="w-12 h-12 text-stone-300" />
+                    )}
+                    {product.stock <= 0 && (
+                      <span className="absolute inset-0 bg-black/50 text-white font-extrabold text-sm flex items-center justify-center">
+                        អស់ពីស្តុក
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="p-3 sm:p-3.5 flex-1 flex flex-col justify-between">
+                    <div>
+                      <h3
+                        onClick={() => openProductModal(product)}
+                        className="font-bold text-sm text-stone-900 leading-snug line-clamp-2 cursor-pointer hover:text-[#FF5000]"
+                      >
+                        {product.title}
+                      </h3>
+                    </div>
+
+                    <div className="mt-3">
+                      <div className="flex items-center gap-2 text-[11px] text-stone-500">
+                        <span className="inline-flex items-center gap-0.5 text-amber-500 font-bold">
+                          <Star className="w-3 h-3 fill-amber-400" />
+                          {product.rating || 5.0}
+                        </span>
+                        <span>·</span>
+                        <span>ស្តុក {product.stock}</span>
+                      </div>
+
+                      <div className="mt-1.5 flex items-baseline justify-between gap-1">
+                        <div>
+                          <span className="text-lg font-extrabold text-[#FF5000]">
+                            {formatUSD(product.price)}
+                          </span>
+                          <div className="text-[11px] font-semibold text-stone-500">
+                            ≈ {formatKHR(product.price)}
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          disabled={product.stock <= 0}
+                          onClick={() =>
+                            addToCart(product, product.variants?.[0], 1)
+                          }
+                          className="p-2 rounded-xl bg-orange-50 hover:bg-[#FF5000] text-[#FF5000] hover:text-white border border-orange-200 hover:border-[#FF5000] transition cursor-pointer disabled:opacity-40"
+                        >
+                          <ShoppingCart className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      </main>
+
+      <footer className="bg-white border-t border-stone-200 py-5 mt-10">
+        <div className="max-w-7xl mx-auto px-4 flex flex-wrap items-center justify-between gap-3 text-xs text-stone-500">
+          <span>
+            © 2026 {shopProfile?.name || 'Private Shop'}
+            {shopProfile?.phone ? ` · Tel: ${shopProfile.phone}` : ''}
+          </span>
+          <span className="inline-flex items-center gap-1 text-emerald-700 font-semibold">
+            <ShieldCheck className="w-3.5 h-3.5" />
+            End-to-End Encrypted Storefront
+          </span>
+        </div>
+      </footer>
+
+      {toastMsg && (
+        <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-full bg-stone-900 text-white text-sm font-semibold shadow-xl flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+          <span>{toastMsg}</span>
+        </div>
+      )}
+
+      {/* Product Detail Modal */}
+      {activeProduct && (
+        <div className="fixed inset-0 z-40 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-2xl w-full overflow-hidden shadow-2xl border border-stone-200">
+            <div className="grid grid-cols-1 sm:grid-cols-2">
+              <div className="bg-stone-50 aspect-square relative flex items-center justify-center">
+                {activeProduct.image ? (
+                  <img
+                    src={activeProduct.image}
+                    alt={activeProduct.title}
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <Package className="w-16 h-16 text-stone-300" />
+                )}
+              </div>
+
+              <div className="p-5 sm:p-6 flex flex-col justify-between">
+                <div>
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-orange-100 text-[#FF5000]">
+                      {shopProfile?.name}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setActiveProduct(null)}
+                      className="w-8 h-8 rounded-full bg-stone-100 hover:bg-stone-200 flex items-center justify-center cursor-pointer"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  <h3 className="text-lg font-extrabold text-stone-900 mt-2">
+                    {activeProduct.title}
+                  </h3>
+                  <p className="text-xs text-stone-500 mt-1.5">
+                    {activeProduct.subtitle}
+                  </p>
+
+                  <div className="mt-4 bg-orange-50/70 rounded-2xl p-3 border border-orange-100">
+                    <div className="text-2xl font-extrabold text-[#FF5000]">
+                      {formatUSD(activeProduct.price)}
+                    </div>
+                    <div className="text-xs font-bold text-stone-600">
+                      ≈ {formatKHR(activeProduct.price)} · ស្តុក {activeProduct.stock}
+                    </div>
+                  </div>
+
+                  <div className="mt-4">
+                    <div className="text-xs font-bold text-stone-700 mb-2">
+                      ជ្រើសរើសប្រភេទ:
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {(activeProduct.variants || ['ស្តង់ដារ']).map((v) => (
+                        <button
+                          key={v}
+                          type="button"
+                          onClick={() => setSelectedVariant(v)}
+                          className={`px-3 py-1.5 rounded-xl text-xs font-bold border cursor-pointer ${
+                            selectedVariant === v
+                              ? 'bg-[#FF5000] text-white border-[#FF5000]'
+                              : 'bg-white text-stone-700 border-stone-200'
+                          }`}
+                        >
+                          {v}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="mt-4 flex items-center justify-between">
+                    <span className="text-xs font-bold text-stone-700">ចំនួន:</span>
+                    <div className="inline-flex items-center rounded-xl border border-stone-200 bg-stone-50">
+                      <button
+                        type="button"
+                        onClick={() => setModalQty((q) => Math.max(1, q - 1))}
+                        className="p-2 cursor-pointer"
+                      >
+                        <Minus className="w-3.5 h-3.5" />
+                      </button>
+                      <span className="px-3 text-sm font-extrabold">{modalQty}</span>
+                      <button
+                        type="button"
+                        onClick={() => setModalQty((q) => q + 1)}
+                        className="p-2 cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="mt-6 grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    disabled={activeProduct.stock <= 0}
+                    onClick={() => {
+                      addToCart(activeProduct, selectedVariant, modalQty);
+                      setActiveProduct(null);
+                    }}
+                    className="py-2.5 px-3 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-900 text-xs sm:text-sm font-extrabold cursor-pointer disabled:opacity-40"
+                  >
+                    + ចូលកន្ត្រក
+                  </button>
+                  <button
+                    type="button"
+                    disabled={activeProduct.stock <= 0}
+                    onClick={() => {
+                      addToCart(activeProduct, selectedVariant, modalQty);
+                      setActiveProduct(null);
+                      setCheckoutOpen(true);
+                    }}
+                    className="py-2.5 px-3 rounded-xl bg-gradient-to-r from-[#FF5000] to-[#EA580C] text-white text-xs sm:text-sm font-extrabold shadow cursor-pointer disabled:opacity-40"
+                  >
+                    ទិញភ្លាម
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Cart Drawer */}
+      {cartOpen && (
+        <div className="fixed inset-0 z-40 bg-black/45 backdrop-blur-xs flex justify-end">
+          <div className="bg-white w-full max-w-md h-full flex flex-col shadow-2xl">
+            <div className="p-4 border-b border-stone-200 flex items-center justify-between bg-stone-50">
+              <div className="flex items-center gap-2 font-extrabold text-stone-900">
+                <ShoppingCart className="w-5 h-5 text-[#FF5000]" />
+                <span>កន្ត្រកទំនិញ ({cartCount})</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCartOpen(false)}
+                className="w-8 h-8 rounded-full bg-stone-200/70 flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-4 space-y-3">
+              {cart.length === 0 ? (
+                <div className="h-full flex flex-col items-center justify-center text-stone-400">
+                  <ShoppingCart className="w-12 h-12 mb-2 opacity-30" />
+                  <p className="font-bold text-stone-600">កន្ត្រកទំនិញនៅទទេ</p>
+                </div>
+              ) : (
+                cart.map((item) => (
+                  <div
+                    key={`${item.productId}-${item.variant}`}
+                    className="flex gap-3 p-3 rounded-2xl border border-stone-200 bg-white"
+                  >
+                    {item.image && (
+                      <img
+                        src={item.image}
+                        alt={item.title}
+                        className="w-16 h-16 rounded-xl object-cover shrink-0"
+                      />
+                    )}
+                    <div className="flex-1 min-w-0">
+                      <div className="font-bold text-sm text-stone-900 line-clamp-1">
+                        {item.title}
+                      </div>
+                      <div className="text-xs text-stone-500">
+                        ជម្រើស: {item.variant}
+                      </div>
+                      <div className="mt-2 flex items-center justify-between">
+                        <span className="font-extrabold text-[#FF5000] text-sm">
+                          {formatUSD(item.price * item.quantity)}
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <div className="inline-flex items-center rounded-lg border border-stone-200">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updateCartQty(item.productId, item.variant, -1)
+                              }
+                              className="p-1.5 cursor-pointer"
+                            >
+                              <Minus className="w-3 h-3" />
+                            </button>
+                            <span className="px-2 text-xs font-bold">
+                              {item.quantity}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updateCartQty(item.productId, item.variant, 1)
+                              }
+                              className="p-1.5 cursor-pointer"
+                            >
+                              <Plus className="w-3 h-3" />
+                            </button>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              removeCartItem(item.productId, item.variant)
+                            }
+                            className="p-1.5 text-stone-400 hover:text-rose-600 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+
+            {cart.length > 0 && (
+              <div className="p-4 border-t border-stone-200 bg-stone-50 space-y-3">
+                <div className="flex items-baseline justify-between">
+                  <span className="text-sm font-bold text-stone-700">
+                    សរុបទំនិញ:
+                  </span>
+                  <div className="text-right">
+                    <div className="text-xl font-extrabold text-[#FF5000]">
+                      {formatUSD(cartSubtotal)}
+                    </div>
+                    <div className="text-xs text-stone-500">
+                      ({formatKHR(cartSubtotal)})
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCartOpen(false);
+                    setCheckoutOpen(true);
+                  }}
+                  className="w-full py-3 rounded-2xl bg-gradient-to-r from-[#FF5000] to-[#EA580C] text-white font-extrabold text-sm shadow-md cursor-pointer"
+                >
+                  បន្តទៅការកម្មង់ & ជ្រើស Delivery →
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Checkout Modal */}
+      {checkoutOpen && (
+        <div className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-3xl max-w-2xl w-full shadow-2xl border border-stone-200 overflow-hidden my-6">
+            <div className="px-6 py-4 bg-gradient-to-r from-[#FF5000] to-[#EA580C] text-white flex items-center justify-between">
+              <div>
+                <h2 className="text-lg font-extrabold">បំពេញព័ត៌មានកម្មង់ទំនិញ</h2>
+                <p className="text-xs text-orange-100">
+                  ទិន្នន័យរបស់អ្នកត្រូវបានអ៊ីនគ្រីបផ្ញើជូនតែ {shopProfile?.name} ប៉ុណ្ណោះ
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCheckoutOpen(false)}
+                className="w-8 h-8 rounded-full bg-white/20 flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form
+              onSubmit={handlePlaceOrder}
+              className="p-5 sm:p-6 space-y-5 max-h-[82vh] overflow-y-auto"
+            >
+              {checkoutError && (
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold">
+                  {checkoutError}
+                </div>
+              )}
+
+              <div className="space-y-3">
+                <h3 className="text-sm font-extrabold text-stone-800 flex items-center gap-1.5">
+                  <MapPin className="w-4 h-4 text-[#FF5000]" />
+                  ១. ព័ត៌មានអតិថិជន និងទីតាំងទទួលទំនិញ
+                </h3>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <input
+                    type="text"
+                    required
+                    value={customerName}
+                    onChange={(e) => setCustomerName(e.target.value)}
+                    placeholder="ឈ្មោះអតិថិជន *"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 text-sm"
+                  />
+                  <input
+                    type="tel"
+                    required
+                    value={customerPhone}
+                    onChange={(e) => setCustomerPhone(e.target.value)}
+                    placeholder="លេខទូរស័ព្ទ *"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 text-sm"
+                  />
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <select
+                    value={customerProvince}
+                    onChange={(e) => setCustomerProvince(e.target.value)}
+                    className="w-full px-3 py-2.5 rounded-xl border border-stone-300 text-sm bg-white"
+                  >
+                    {CAMBODIA_PROVINCES.map((p) => (
+                      <option key={p} value={p}>
+                        {p}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    type="text"
+                    required
+                    value={customerAddress}
+                    onChange={(e) => setCustomerAddress(e.target.value)}
+                    placeholder="អាសយដ្ឋានដឹកជញ្ជូន *"
+                    className="sm:col-span-2 w-full px-3.5 py-2.5 rounded-xl border border-stone-300 text-sm"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-2.5 pt-3 border-t border-stone-200">
+                <h3 className="text-sm font-extrabold text-stone-800 flex items-center gap-1.5">
+                  <Truck className="w-4 h-4 text-[#FF5000]" />
+                  ២. ជម្រើសដឹកជញ្ជូន (Delivery)
+                </h3>
+                {deliveryMethods.map((method) => {
+                  const checked = deliveryMethodId === method.id;
+                  const effectiveFee =
+                    method.id !== 'self_pickup' && cartSubtotal >= 35
+                      ? 0
+                      : method.fee;
+                  return (
+                    <label
+                      key={method.id}
+                      className={`flex items-center justify-between gap-3 p-3 rounded-2xl border cursor-pointer ${
+                        checked
+                          ? 'border-[#FF5000] bg-orange-50/70'
+                          : 'border-stone-200'
+                      }`}
+                    >
+                      <div className="flex items-start gap-2.5">
+                        <input
+                          type="radio"
+                          name="deliveryMethod"
+                          checked={checked}
+                          onChange={() => setDeliveryMethodId(method.id)}
+                          className="mt-1 accent-[#FF5000]"
+                        />
+                        <div>
+                          <div className="text-sm font-bold text-stone-900">
+                            {method.name}
+                          </div>
+                          <div className="text-xs text-stone-500">
+                            {method.estimatedTime}
+                          </div>
+                        </div>
+                      </div>
+                      <span className="text-sm font-extrabold text-stone-900">
+                        {effectiveFee === 0 ? (
+                          <span className="text-emerald-600">ឥតគិតថ្លៃ</span>
+                        ) : (
+                          formatUSD(effectiveFee)
+                        )}
+                      </span>
+                    </label>
+                  );
+                })}
+                <input
+                  type="text"
+                  value={deliveryNote}
+                  onChange={(e) => setDeliveryNote(e.target.value)}
+                  placeholder="កំណត់ចំណាំសម្រាប់អ្នកដឹក (ឧ. ទូរស័ព្ទមុនពេលដឹក)"
+                  className="w-full px-3.5 py-2 rounded-xl border border-stone-300 text-xs"
+                />
+              </div>
+
+              <div className="space-y-2 pt-3 border-t border-stone-200">
+                <h3 className="text-sm font-extrabold text-stone-800 flex items-center gap-1.5">
+                  <CreditCard className="w-4 h-4 text-[#FF5000]" />
+                  ៣. វិធីទូទាត់
+                </h3>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  {[
+                    'KHQR / ABA Pay',
+                    'Wing Money',
+                    'ទូទាត់ពេលទទួលឥវ៉ាន់ (COD)',
+                  ].map((pm) => (
+                    <button
+                      key={pm}
+                      type="button"
+                      onClick={() => setPaymentMethod(pm)}
+                      className={`py-2 px-3 rounded-xl text-xs font-bold border cursor-pointer ${
+                        paymentMethod === pm
+                          ? 'bg-stone-900 text-amber-300 border-stone-900'
+                          : 'bg-white text-stone-700 border-stone-200'
+                      }`}
+                    >
+                      {pm}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="rounded-2xl bg-stone-50 p-4 border border-stone-200 space-y-1.5">
+                <div className="flex justify-between text-xs text-stone-600">
+                  <span>សរុបទំនិញ:</span>
+                  <span className="font-bold">{formatUSD(cartSubtotal)}</span>
+                </div>
+                <div className="flex justify-between text-xs text-stone-600">
+                  <span>ថ្លៃដឹកជញ្ជូន:</span>
+                  <span className="font-bold">
+                    {deliveryFee === 0 ? 'ឥតគិតថ្លៃ' : formatUSD(deliveryFee)}
+                  </span>
+                </div>
+                <div className="pt-2 border-t border-stone-200 flex justify-between items-baseline">
+                  <span className="font-extrabold">សរុបត្រូវបង់:</span>
+                  <span className="text-xl font-extrabold text-[#FF5000]">
+                    {formatUSD(grandTotal)} ({formatKHR(grandTotal)})
+                  </span>
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={submitting}
+                className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-[#FF5000] to-[#EA580C] text-white font-extrabold text-sm shadow-lg cursor-pointer"
+              >
+                {submitting ? 'កំពុងអ៊ីនគ្រីប & បញ្ជូន...' : 'បញ្ជាក់ការកម្មង់ឥឡូវនេះ ✓'}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Order Placed Modal */}
+      {placedOrder && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-3xl max-w-2xl w-full p-5 sm:p-6 shadow-2xl space-y-4 my-6">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-12 h-12 rounded-2xl bg-emerald-100 text-emerald-600 flex items-center justify-center shrink-0">
+                  <PackageCheck className="w-7 h-7" />
+                </div>
+                <div>
+                  <h2 className="text-lg font-extrabold text-stone-900">
+                    ការកម្មង់ទទួលបានជោគជ័យ!
+                  </h2>
+                  <p className="text-xs text-stone-600">
+                    វិក្កយបត្រ <strong className="text-[#FF5000]">{placedOrder.invoiceNumber}</strong> ត្រូវបានផ្ញើដោយអ៊ីនគ្រីបទៅផ្ទាំងរបស់ {shopProfile?.name} ហើយ។
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPlacedOrder(null)}
+                className="w-8 h-8 rounded-full bg-stone-100 flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="max-h-[60vh] overflow-y-auto">
+              <InvoiceView order={placedOrder} compact />
+            </div>
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => setPlacedOrder(null)}
+                className="px-5 py-2 rounded-xl bg-[#FF5000] text-white text-sm font-extrabold cursor-pointer"
+              >
+                បន្តទិញទំនិញទៀត
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* My Orders Modal */}
+      {ordersModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-3xl w-full max-h-[85vh] flex flex-col overflow-hidden shadow-2xl">
+            <div className="px-6 py-4 border-b border-stone-200 flex items-center justify-between bg-stone-50">
+              <div className="font-extrabold text-stone-900 flex items-center gap-2">
+                <ClipboardList className="w-5 h-5 text-[#FF5000]" />
+                <span>ការកម្មង់របស់ខ្ញុំ ({myOrders.length})</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setOrdersModalOpen(false);
+                  setViewingInvoiceOrder(null);
+                }}
+                className="w-8 h-8 rounded-full bg-stone-200/80 flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-5 space-y-4">
+              {viewingInvoiceOrder ? (
+                <div className="space-y-4">
+                  <button
+                    type="button"
+                    onClick={() => setViewingInvoiceOrder(null)}
+                    className="text-xs font-bold text-[#FF5000] hover:underline cursor-pointer"
+                  >
+                    ← ត្រឡប់ទៅបញ្ជីការកម្មង់
+                  </button>
+                  <InvoiceView order={viewingInvoiceOrder} compact />
+                  {viewingInvoiceOrder.bankInfo &&
+                    viewingInvoiceOrder.paymentStatus !== 'paid' && (
+                      <div className="rounded-2xl bg-amber-50/70 border border-amber-200 p-4 space-y-3">
+                        <div className="font-extrabold text-xs text-stone-900 flex items-center gap-1.5">
+                          <Landmark className="w-4 h-4 text-[#FF5000]" />
+                          ផ្ញើស្លីបបញ្ជាក់ការបាញ់ប្រាក់ទៅអ្នកលក់
+                        </div>
+                        <input
+                          ref={slipInputRef}
+                          type="file"
+                          accept="image/*"
+                          onChange={handleSlipPick}
+                          className="hidden"
+                        />
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => slipInputRef.current?.click()}
+                            disabled={slipUploading}
+                            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-amber-300 text-xs font-bold cursor-pointer"
+                          >
+                            <ImagePlus className="w-4 h-4 text-[#FF5000]" />
+                            {slipUploading
+                              ? 'កំពុងបញ្ចូល...'
+                              : slipUrl
+                                ? 'ប្តូររូបស្លីប'
+                                : 'ជ្រើសរូបស្លីបពីអាល់ប៊ុម'}
+                          </button>
+                          {slipUrl && (
+                            <img
+                              src={slipUrl}
+                              alt="Slip"
+                              className="w-10 h-10 rounded-lg object-cover border"
+                            />
+                          )}
+                          <input
+                            type="text"
+                            value={slipNote}
+                            onChange={(e) => setSlipNote(e.target.value)}
+                            placeholder="កំណត់ចំណាំ (ឧ. បាញ់តាម ABA រួច)"
+                            className="flex-1 min-w-[150px] px-3 py-2 rounded-xl border border-stone-300 bg-white text-xs"
+                          />
+                          <button
+                            type="button"
+                            disabled={submittingProof}
+                            onClick={() =>
+                              handleSubmitPaymentProof(viewingInvoiceOrder)
+                            }
+                            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#FF5000] text-white text-xs font-extrabold cursor-pointer"
+                          >
+                            <Send className="w-3.5 h-3.5" />
+                            {submittingProof ? 'កំពុងផ្ញើ...' : 'បញ្ជាក់បានបាញ់ប្រាក់'}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                </div>
+              ) : myOrders.length === 0 ? (
+                <div className="py-12 text-center text-stone-500 text-sm">
+                  អ្នកមិនទាន់មានការកម្មង់នៅក្នុងឧបករណ៍នេះទេ
+                </div>
+              ) : (
+                myOrders.map((ord) => {
+                  const statusMeta =
+                    ORDER_STATUS_META[ord.status] || ORDER_STATUS_META.pending;
+                  const payMeta = ord.paymentStatus
+                    ? PAYMENT_STATUS_META[ord.paymentStatus]
+                    : null;
+                  return (
+                    <div
+                      key={ord.id}
+                      className="p-4 rounded-2xl border border-stone-200 space-y-2.5"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <span className="font-mono font-extrabold text-[#FF5000]">
+                            {ord.invoiceNumber}
+                          </span>
+                          <span className="text-xs text-stone-400 ml-2">
+                            {formatKhmerDate(ord.createdAt)}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {payMeta && (
+                            <span
+                              className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${payMeta.color}`}
+                            >
+                              {payMeta.label}
+                            </span>
+                          )}
+                          <span
+                            className={`px-2.5 py-0.5 rounded-full text-xs font-bold border ${statusMeta.color}`}
+                          >
+                            {statusMeta.label}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="text-xs text-stone-600 flex justify-between">
+                        <span>{ord.delivery?.methodName}</span>
+                        <strong className="text-stone-900">
+                          {formatUSD(ord.grandTotal)}
+                        </strong>
+                      </div>
+                      <div className="flex justify-end">
+                        <button
+                          type="button"
+                          onClick={() => setViewingInvoiceOrder(ord)}
+                          className="text-xs font-bold px-3.5 py-1.5 rounded-xl bg-orange-50 text-[#FF5000] cursor-pointer"
+                        >
+                          {ord.sentToCustomer && ord.paymentStatus === 'awaiting_payment'
+                            ? 'មើលកុងធនាគារ & បាញ់ប្រាក់ →'
+                            : 'មើលវិក្កយបត្រ'}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Live Received Invoice + Bank Account Modal */}
+      {receivedInvoiceOrder && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-3xl max-w-2xl w-full p-5 sm:p-6 shadow-2xl space-y-4 my-6">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-12 h-12 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+                  <Landmark className="w-7 h-7" />
+                </div>
+                <div>
+                  <h2 className="text-lg font-extrabold text-stone-900">
+                    វិក្កយបត្រ & គណនីធនាគារពី {shopProfile?.name}
+                  </h2>
+                  <p className="text-xs text-stone-600">
+                    សូមបាញ់ប្រាក់ចូលគណនីធនាគារខាងក្រោមសម្រាប់{' '}
+                    <strong className="text-[#FF5000]">
+                      {receivedInvoiceOrder.invoiceNumber}
+                    </strong>
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setReceivedInvoiceOrder(null)}
+                className="w-8 h-8 rounded-full bg-stone-100 flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="max-h-[60vh] overflow-y-auto space-y-4">
+              <InvoiceView order={receivedInvoiceOrder} compact />
+              {receivedInvoiceOrder.bankInfo &&
+                receivedInvoiceOrder.paymentStatus !== 'paid' && (
+                  <div className="rounded-2xl bg-amber-50/70 border border-amber-200 p-4 space-y-3">
+                    <div className="font-extrabold text-xs text-stone-900 flex items-center gap-1.5">
+                      <Landmark className="w-4 h-4 text-[#FF5000]" />
+                      ផ្ញើស្លីបបញ្ជាក់ការបាញ់ប្រាក់ទៅអ្នកលក់
+                    </div>
+                    <input
+                      ref={slipInputRef}
+                      type="file"
+                      accept="image/*"
+                      onChange={handleSlipPick}
+                      className="hidden"
+                    />
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => slipInputRef.current?.click()}
+                        disabled={slipUploading}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-amber-300 text-xs font-bold cursor-pointer"
+                      >
+                        <ImagePlus className="w-4 h-4 text-[#FF5000]" />
+                        {slipUploading
+                          ? 'កំពុងបញ្ចូល...'
+                          : slipUrl
+                            ? 'ប្តូររូបស្លីប'
+                            : 'ជ្រើសរូបស្លីបពីអាល់ប៊ុម'}
+                      </button>
+                      {slipUrl && (
+                        <img
+                          src={slipUrl}
+                          alt="Slip"
+                          className="w-10 h-10 rounded-lg object-cover border"
+                        />
+                      )}
+                      <input
+                        type="text"
+                        value={slipNote}
+                        onChange={(e) => setSlipNote(e.target.value)}
+                        placeholder="កំណត់ចំណាំ (ឧ. បាញ់តាម ABA រួច)"
+                        className="flex-1 min-w-[150px] px-3 py-2 rounded-xl border border-stone-300 bg-white text-xs"
+                      />
+                      <button
+                        type="button"
+                        disabled={submittingProof}
+                        onClick={() =>
+                          handleSubmitPaymentProof(receivedInvoiceOrder)
+                        }
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#FF5000] text-white text-xs font-extrabold cursor-pointer"
+                      >
+                        <Send className="w-3.5 h-3.5" />
+                        {submittingProof ? 'កំពុងផ្ញើ...' : 'បញ្ជាក់បានបាញ់ប្រាក់'}
+                      </button>
+                    </div>
+                  </div>
+                )}
+            </div>
+
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => setReceivedInvoiceOrder(null)}
+                className="px-5 py-2 rounded-xl bg-stone-900 text-white text-xs font-bold cursor-pointer"
+              >
+                បិទ
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

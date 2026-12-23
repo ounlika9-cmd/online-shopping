@@ -1,0 +1,61 @@
+@import "tailwindcss";
+
+@layer base {
+  body {
+    font-family: "Kantumruy Pro", "Noto Sans Khmer", system-ui, -apple-system, sans-serif;
+  }
+}
+
+@keyframes bellRing {
+  0%, 100% { transform: rotate(0deg); }
+  15% { transform: rotate(18deg); }
+  30% { transform: rotate(-16deg); }
+  45% { transform: rotate(14deg); }
+  60% { transform: rotate(-12deg); }
+  75% { transform: rotate(8deg); }
+}
+
+.animate-bell-ring {
+  animation: bellRing 0.9s ease-in-out infinite;
+  transform-origin: top center;
+}
+
+@keyframes pulseRing {
+  0% { transform: scale(0.95); opacity: 0.9; }
+  70% { transform: scale(1.35); opacity: 0; }
+  100% { transform: scale(1.35); opacity: 0; }
+}
+
+.animate-pulse-ring {
+  animation: pulseRing 1.4s cubic-bezier(0.24, 0, 0.38, 1) infinite;
+}
+
+/* Khmer subtle kbach pattern border strip */
+.khmer-border-strip {
+  background-image: repeating-linear-gradient(
+    45deg,
+    #FF5000 0px,
+    #FF5000 10px,
+    #D99B26 10px,
+    #D99B26 20px,
+    #B91C1C 20px,
+    #B91C1C 30px
+  );
+}
+
+/* Clean invoice printing */
+@media print {
+  body {
+    background: #ffffff !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+  .print-only-area {
+    box-shadow: none !important;
+    border: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 100% !important;
+  }
+}

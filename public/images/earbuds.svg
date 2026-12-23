@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="45%" r="65%">
+      <stop offset="0%" stop-color="#FFFBF5"/>
+      <stop offset="100%" stop-color="#F1EDE6"/>
+    </radialGradient>
+    <linearGradient id="caseGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#E5E7EB"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#F6D365"/>
+      <stop offset="100%" stop-color="#C88A20"/>
+    </linearGradient>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="16" stdDeviation="14" flood-color="#1F1A17" flood-opacity="0.14"/>
+    </filter>
+  </defs>
+  <rect width="400" height="400" fill="url(#bg)"/>
+  <ellipse cx="200" cy="316" rx="95" ry="18" fill="#1F1A17" opacity="0.08"/>
+  <g filter="url(#shadow)">
+    <!-- Open charging case lid -->
+    <path d="M116 146 C116 98, 284 98, 284 146 L284 176 L116 176 Z" fill="url(#caseGrad)" stroke="#D1D5DB" stroke-width="2"/>
+    <rect x="130" y="130" width="140" height="36" rx="18" fill="#F3F4F6"/>
+    <!-- Left earbud -->
+    <g transform="translate(152,144)">
+      <ellipse cx="0" cy="0" rx="22" ry="19" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1.5"/>
+      <rect x="-8" y="12" width="14" height="42" rx="7" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1.5"/>
+      <rect x="-5" y="48" width="8" height="6" rx="3" fill="url(#gold)"/>
+      <circle cx="-4" cy="-3" r="6" fill="#1F2937"/>
+    </g>
+    <!-- Right earbud -->
+    <g transform="translate(248,144)">
+      <ellipse cx="0" cy="0" rx="22" ry="19" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1.5"/>
+      <rect x="-6" y="12" width="14" height="42" rx="7" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1.5"/>
+      <rect x="-3" y="48" width="8" height="6" rx="3" fill="url(#gold)"/>
+      <circle cx="4" cy="-3" r="6" fill="#1F2937"/>
+    </g>
+    <!-- Charging case body -->
+    <rect x="114" y="170" width="172" height="126" rx="44" fill="url(#caseGrad)" stroke="#D1D5DB" stroke-width="2"/>
+    <rect x="114" y="170" width="172" height="12" fill="url(#gold)" opacity="0.85"/>
+    <circle cx="200" cy="228" r="5" fill="#10B981"/>
+  </g>
+</svg>

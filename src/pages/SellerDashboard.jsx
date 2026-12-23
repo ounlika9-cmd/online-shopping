@@ -1,0 +1,2646 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Bell,
+  BellRing,
+  Volume2,
+  VolumeX,
+  FileText,
+  Package,
+  Truck,
+  DollarSign,
+  Plus,
+  Minus,
+  CheckCheck,
+  ExternalLink,
+  Search,
+  ShoppingBag,
+  Sparkles,
+  Trash2,
+  CheckCircle2,
+  Radio,
+  ImagePlus,
+  Upload,
+  Send,
+  Landmark,
+  Copy,
+  Check,
+  X,
+  QrCode,
+  BadgeCheck,
+  Store,
+  Link2,
+  Settings,
+  Lock,
+  LogOut,
+  ShieldCheck,
+  KeyRound,
+} from 'lucide-react';
+import { KhmerLogo } from '../components/KhmerLogo';
+import { InvoiceView } from '../components/InvoiceView';
+import {
+  EXCHANGE_RATE,
+  ORDER_STATUS_META,
+  buildInvoiceShareText,
+  formatKHR,
+  formatKhmerDate,
+  formatUSD,
+  playOrderBell,
+} from '../utils/format';
+
+const PRESET_DESCRIPTIONS = [
+  'គុណភាពល្អ 100%',
+  'សាច់ទន់ ពាក់ស្រួលខ្លួន',
+  'ទំនិញថ្មី ទាន់សម័យ',
+  'ឆ្ងាញ់ ស្អាត មានអនាម័យ',
+  'ធានាគុណភាពលេខ ១',
+  'មានស្តុកស្រាប់ ដឹកជញ្ជូនរហ័ស',
+];
+import {
+  compressImageToDataUrl,
+  computeAuthToken,
+  decryptJson,
+  derivePasswordKey,
+  encryptJson,
+  exportAesKeyB64Url,
+  generateAesKey,
+  generateSellerKeyPair,
+  importAesKeyB64Url,
+  randomB64,
+  unwrapOrderKeyAsSeller,
+} from '../utils/crypto';
+
+const SESSION_KEY = 'pkk_e2ee_seller_session';
+
+export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
+  // Unlocked zero-knowledge session
+  const [session, setSession] = useState(() => {
+    try {
+      const raw = sessionStorage.getItem(SESSION_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  });
+
+  // Auth gate state
+  const [authMode, setAuthMode] = useState(
+    initialMode === 'register' ? 'register' : 'login'
+  );
+  const [authError, setAuthError] = useState('');
+  const [authBusy, setAuthBusy] = useState(false);
+
+  // Login form
+  const [loginSlug, setLoginSlug] = useState('');
+  const [loginPassword, setLoginPassword] = useState('');
+
+  // Register form
+  const [regName, setRegName] = useState('');
+  const [regSlug, setRegSlug] = useState('');
+  const [regPhone, setRegPhone] = useState('');
+  const [regAddress, setRegAddress] = useState('');
+  const [regTagline, setRegTagline] = useState('');
+  const [regLogo, setRegLogo] = useState('');
+  const [regPassword, setRegPassword] = useState('');
+  const [regBankName, setRegBankName] = useState('ABA Bank');
+  const [regQrImage, setRegQrImage] = useState('');
+  const regLogoRef = useRef(null);
+  const regQrRef = useRef(null);
+
+  // Decrypted private workspace data
+  const [shopProfile, setShopProfile] = useState({
+    name: '',
+    tagline: '',
+    phone: '',
+    address: '',
+    logo: '',
+  });
+  const [bankAccount, setBankAccount] = useState({
+    bankName: 'ABA Bank',
+    accountName: '',
+    accountNumber: '',
+    qrImage: '',
+    note: 'សូមបាញ់ប្រាក់តាមលេខគណនី ឬស្កេន KHQR ខាងលើ រួចផ្ញើស្លីបបាញ់ប្រាក់មកវិញ',
+  });
+  const [products, setProducts] = useState([]);
+  const [orders, setOrders] = useState([]);
+  const [categories, setCategories] = useState([]);
+  const [publicOrigin, setPublicOrigin] = useState('');
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [selectedOrderId, setSelectedOrderId] = useState(null);
+  const [activeTab, setActiveTab] = useState('invoices'); // 'invoices' | 'products' | 'settings'
+
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const soundEnabledRef = useRef(true);
+  soundEnabledRef.current = soundEnabled;
+
+  const [sseConnected, setSseConnected] = useState(false);
+  const [bellPopupOpen, setBellPopupOpen] = useState(false);
+  const [incomingAlert, setIncomingAlert] = useState(null);
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [orderSearch, setOrderSearch] = useState('');
+  const [copiedShopLink, setCopiedShopLink] = useState(false);
+
+  // Driver / tracking edit
+  const [driverInput, setDriverInput] = useState('');
+  const [savingDriver, setSavingDriver] = useState(false);
+
+  // Add product form
+  const [newProdTitle, setNewProdTitle] = useState('');
+  const [newProdSubtitle, setNewProdSubtitle] = useState('');
+  const [newProdCategory, setNewProdCategory] = useState('khmer_craft');
+  const [newProdPrice, setNewProdPrice] = useState('');
+  const [priceCurrency, setPriceCurrency] = useState('USD'); // 'USD' | 'KHR'
+  const [newProdStock, setNewProdStock] = useState('30');
+  const [newProdImage, setNewProdImage] = useState('');
+  const [uploadingImage, setUploadingImage] = useState(false);
+  const [uploadError, setUploadError] = useState('');
+  const [creatingProduct, setCreatingProduct] = useState(false);
+  const fileInputRef = useRef(null);
+
+  // Send Invoice + Bank modal
+  const [sendModalOpen, setSendModalOpen] = useState(false);
+  const [sendingInvoice, setSendingInvoice] = useState(false);
+  const [sendSuccessOrder, setSendSuccessOrder] = useState(null);
+  const [uploadingQr, setUploadingQr] = useState(false);
+  const [copiedShareText, setCopiedShareText] = useState(false);
+  const qrFileInputRef = useRef(null);
+
+  // Settings form
+  const [savingShop, setSavingShop] = useState(false);
+  const [shopSavedMsg, setShopSavedMsg] = useState('');
+  const editShopLogoRef = useRef(null);
+
+  const saveSession = (nextSession) => {
+    setSession(nextSession);
+    if (nextSession) {
+      sessionStorage.setItem(SESSION_KEY, JSON.stringify(nextSession));
+    } else {
+      sessionStorage.removeItem(SESSION_KEY);
+    }
+  };
+
+  // Decrypt all products & orders locally in browser using Seller's unlocked keys
+  const decryptWorkspaceData = async (activeSession, rawShop, rawProducts, rawOrders) => {
+    const catalogKey = await importAesKeyB64Url(activeSession.catalogKeyB64Url);
+    const sellerSecretKey = await importAesKeyB64Url(activeSession.sellerSecretKeyB64Url);
+
+    if (rawShop?.encryptedProfile) {
+      const prof = await decryptJson(catalogKey, rawShop.encryptedProfile);
+      if (prof) setShopProfile(prof);
+    }
+    if (rawShop?.encryptedBankAccount) {
+      const bank = await decryptJson(sellerSecretKey, rawShop.encryptedBankAccount);
+      if (bank) setBankAccount(bank);
+    }
+
+    const decryptedProducts = [];
+    for (const rp of rawProducts || []) {
+      try {
+        const plain = await decryptJson(catalogKey, rp.encryptedData);
+        if (plain) {
+          decryptedProducts.push({ id: rp.id, shopId: rp.shopId, ...plain });
+        }
+      } catch {
+        // skip corrupted blob
+      }
+    }
+    setProducts(decryptedProducts);
+
+    const decryptedOrders = [];
+    for (const ro of rawOrders || []) {
+      try {
+        const orderKeyB64Url = await unwrapOrderKeyAsSeller(
+          activeSession.privateKeyJwk,
+          ro.encryptedOrderKeyForSeller
+        );
+        const orderKey = await importAesKeyB64Url(orderKeyB64Url);
+        const orderBody = await decryptJson(orderKey, ro.encryptedOrder);
+        if (!orderBody) continue;
+
+        let bankInfo = null;
+        if (ro.encryptedBankPayload) {
+          const bankDec = await decryptJson(orderKey, ro.encryptedBankPayload);
+          bankInfo = bankDec?.bankInfo || null;
+        }
+
+        let driverInfo = orderBody.delivery?.driverInfo || '';
+        if (ro.encryptedDeliveryUpdate) {
+          const delDec = await decryptJson(orderKey, ro.encryptedDeliveryUpdate);
+          if (delDec?.driverInfo !== undefined) driverInfo = delDec.driverInfo;
+        }
+
+        let paymentProof = null;
+        if (ro.encryptedPaymentProof) {
+          paymentProof = await decryptJson(orderKey, ro.encryptedPaymentProof);
+        }
+
+        decryptedOrders.push({
+          id: ro.id,
+          shopId: ro.shopId,
+          invoiceNumber: ro.invoiceNumber,
+          createdAt: ro.createdAt,
+          status: ro.status,
+          paymentStatus: ro.paymentStatus,
+          sellerRead: ro.sellerRead,
+          sentToCustomer: ro.sentToCustomer,
+          sentAt: ro.sentAt,
+          orderKeyB64Url,
+          ...orderBody,
+          delivery: {
+            ...(orderBody.delivery || {}),
+            driverInfo,
+          },
+          bankInfo,
+          paymentProof,
+        });
+      } catch {
+        // skip undecryptable order
+      }
+    }
+    setOrders(decryptedOrders);
+    setSelectedOrderId((prev) =>
+      decryptedOrders.some((o) => o.id === prev) ? prev : decryptedOrders[0]?.id || null
+    );
+  };
+
+  const fetchSellerWorkspace = async (activeSession) => {
+    if (!activeSession?.sessionToken) return;
+    try {
+      const headers = { Authorization: `Bearer ${activeSession.sessionToken}` };
+      const [meRes, prodRes, ordRes, metaRes] = await Promise.all([
+        fetch('/api/seller/me', { headers }),
+        fetch('/api/seller/products', { headers }),
+        fetch('/api/seller/orders', { headers }),
+        fetch('/api/meta'),
+      ]);
+      if (meRes.status === 401) {
+        saveSession(null);
+        return;
+      }
+      const meData = await meRes.json();
+      const prodData = await prodRes.json();
+      const ordData = await ordRes.json();
+      const metaData = await metaRes.json();
+
+      setCategories((metaData.categories || []).filter((c) => c.id !== 'all'));
+      if (metaData.publicOrigin) setPublicOrigin(metaData.publicOrigin);
+      setUnreadCount(ordData.unreadCount || 0);
+      await decryptWorkspaceData(
+        activeSession,
+        meData.shop,
+        prodData.products,
+        ordData.orders
+      );
+    } catch (err) {
+      console.error('Failed loading private seller workspace:', err);
+    }
+  };
+
+  useEffect(() => {
+    if (session) {
+      fetchSellerWorkspace(session);
+    } else {
+      fetch('/api/meta')
+        .then((r) => r.json())
+        .then((d) => {
+          setCategories((d.categories || []).filter((c) => c.id !== 'all'));
+          if (d.publicOrigin) setPublicOrigin(d.publicOrigin);
+        })
+        .catch(() => {});
+    }
+  }, [session?.sessionToken]);
+
+  const sessionRef = useRef(null);
+  sessionRef.current = session;
+
+  // Live SSE bell listener (triggers when customer orders or submits payment slip)
+  useEffect(() => {
+    if (!session?.shopId) return;
+    const es = new EventSource('/api/notifications/stream');
+    es.addEventListener('connected', () => setSseConnected(true));
+    es.onerror = () => setSseConnected(false);
+
+    const handleReloadOrders = async (triggerBell) => {
+      const cur = sessionRef.current;
+      if (!cur) return;
+      const headers = { Authorization: `Bearer ${cur.sessionToken}` };
+      const [ordRes, prodRes, meRes] = await Promise.all([
+        fetch('/api/seller/orders', { headers }),
+        fetch('/api/seller/products', { headers }),
+        fetch('/api/seller/me', { headers }),
+      ]);
+      if (!ordRes.ok) return;
+      const ordData = await ordRes.json();
+      const prodData = await prodRes.json();
+      const meData = await meRes.json();
+      setUnreadCount(ordData.unreadCount || 0);
+      await decryptWorkspaceData(cur, meData.shop, prodData.products, ordData.orders);
+
+      if (triggerBell) {
+        if (soundEnabledRef.current) playOrderBell();
+        // Show alert for newest unread order
+        if (ordData.orders?.[0]) {
+          try {
+            const firstRaw = ordData.orders[0];
+            const okB64 = await unwrapOrderKeyAsSeller(
+              cur.privateKeyJwk,
+              firstRaw.encryptedOrderKeyForSeller
+            );
+            const okKey = await importAesKeyB64Url(okB64);
+            const body = await decryptJson(okKey, firstRaw.encryptedOrder);
+            if (body) {
+              setIncomingAlert({
+                id: firstRaw.id,
+                invoiceNumber: firstRaw.invoiceNumber,
+                customer: body.customer,
+                grandTotal: body.grandTotal,
+              });
+              setSelectedOrderId(firstRaw.id);
+              setActiveTab('invoices');
+            }
+          } catch {
+            // ignore
+          }
+        }
+      }
+    };
+
+    es.addEventListener('new-order', (e) => {
+      try {
+        const data = JSON.parse(e.data);
+        if (data.shopId !== sessionRef.current?.shopId) return;
+        handleReloadOrders(true);
+      } catch {
+        // ignore
+      }
+    });
+
+    es.addEventListener('payment-submitted', (e) => {
+      try {
+        const data = JSON.parse(e.data);
+        if (data.shopId !== sessionRef.current?.shopId) return;
+        handleReloadOrders(true);
+      } catch {
+        // ignore
+      }
+    });
+
+    es.addEventListener('order-updated', (e) => {
+      try {
+        const data = JSON.parse(e.data);
+        if (data.shopId !== sessionRef.current?.shopId) return;
+        handleReloadOrders(false);
+      } catch {
+        // ignore
+      }
+    });
+
+    es.addEventListener('products-updated', (e) => {
+      try {
+        const data = JSON.parse(e.data);
+        if (data.shopId !== sessionRef.current?.shopId) return;
+        handleReloadOrders(false);
+      } catch {
+        // ignore
+      }
+    });
+
+    return () => es.close();
+  }, [session?.shopId]);
+
+  // Register a brand new private zero-knowledge seller shop
+  const handleRegister = async (e) => {
+    e.preventDefault();
+    setAuthError('');
+    if (!regName.trim() || !regPhone.trim() || !regAddress.trim() || !regPassword || regPassword.length < 4) {
+      setAuthError('សូមបញ្ចូលឈ្មោះអាជីវកម្ម លេខទូរស័ព្ទទំនាក់ទំនង អាសយដ្ឋានហាង និងពាក្យសម្ងាត់ (យ៉ាងតិច ៤ ខ្ទង់)');
+      return;
+    }
+
+    setAuthBusy(true);
+    try {
+      const cleanedSlug =
+        regSlug
+          .toLowerCase()
+          .trim()
+          .replace(/[^a-z0-9-]+/g, '-')
+          .replace(/^-+|-+$/g, '') || `shop-${Math.floor(1000 + Math.random() * 9000)}`;
+
+      const salt = randomB64(16);
+      const passwordKey = await derivePasswordKey(regPassword, salt);
+      const catalogKey = await generateAesKey();
+      const catalogKeyB64Url = await exportAesKeyB64Url(catalogKey);
+      const sellerSecretKey = await generateAesKey();
+      const sellerSecretKeyB64Url = await exportAesKeyB64Url(sellerSecretKey);
+      const { publicKeyJwk, privateKeyJwk } = await generateSellerKeyPair();
+
+      const encryptedVault = await encryptJson(passwordKey, {
+        privateKeyJwk,
+        catalogKeyB64Url,
+        sellerSecretKeyB64Url,
+      });
+
+      const profilePayload = {
+        name: regName.trim(),
+        tagline: regTagline.trim() || 'ទំនិញគុណភាពល្អ និងសេវាកម្មរហ័សទាន់ចិត្ត',
+        phone: regPhone.trim(),
+        address: regAddress.trim(),
+        logo: regLogo,
+      };
+      const bankPayload = {
+        bankName: regBankName.trim() || 'ABA Bank',
+        accountName: regName.trim(),
+        accountNumber: '',
+        qrImage: regQrImage,
+        note: 'សូមស្កេន QR Code ខាងលើដើម្បីបាញ់ប្រាក់ រួចផ្ញើស្លីបបាញ់ប្រាក់មកវិញ',
+      };
+
+      const encryptedProfile = await encryptJson(catalogKey, profilePayload);
+      const encryptedBankAccount = await encryptJson(sellerSecretKey, bankPayload);
+      const authToken = await computeAuthToken(cleanedSlug, regPassword);
+
+      const res = await fetch('/api/auth/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          slug: cleanedSlug,
+          salt,
+          authToken,
+          encryptedVault,
+          publicKeyJwk,
+          encryptedProfile,
+          encryptedBankAccount,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setAuthError(data.error || 'មិនអាចបង្កើតគណនីបានទេ');
+        return;
+      }
+
+      const nextSession = {
+        sessionToken: data.sessionToken,
+        shopId: data.shop.id,
+        slug: data.shop.slug,
+        publicKeyJwk,
+        privateKeyJwk,
+        catalogKeyB64Url,
+        sellerSecretKeyB64Url,
+      };
+      setShopProfile(profilePayload);
+      setBankAccount(bankPayload);
+      saveSession(nextSession);
+      setActiveTab('products');
+    } catch (err) {
+      console.error(err);
+      setAuthError('មានបញ្ហាក្នុងការអ៊ីនគ្រីបទិន្នន័យ (សូមប្រើ localhost ឬ HTTPS)');
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  // Unlock existing private seller account
+  const handleLogin = async (e) => {
+    e.preventDefault();
+    setAuthError('');
+    const slug = loginSlug.trim().toLowerCase();
+    if (!slug || !loginPassword) {
+      setAuthError('សូមបញ្ចូលកូដលីងហាង និងពាក្យសម្ងាត់');
+      return;
+    }
+    setAuthBusy(true);
+    try {
+      const chalRes = await fetch(`/api/auth/challenge/${encodeURIComponent(slug)}`);
+      const chalData = await chalRes.json();
+      if (!chalRes.ok) {
+        setAuthError(chalData.error || 'រកមិនឃើញគណនីហាងនេះទេ');
+        return;
+      }
+
+      const authToken = await computeAuthToken(chalData.slug, loginPassword);
+      const loginRes = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ slug: chalData.slug, authToken }),
+      });
+      const loginData = await loginRes.json();
+      if (!loginRes.ok) {
+        setAuthError(loginData.error || 'ពាក្យសម្ងាត់មិនត្រឹមត្រូវ');
+        return;
+      }
+
+      const passwordKey = await derivePasswordKey(loginPassword, loginData.shop.salt);
+      const vault = await decryptJson(passwordKey, loginData.shop.encryptedVault);
+      if (!vault) {
+        setAuthError('មិនអាចដោះសោទិន្នន័យអ៊ីនគ្រីបបានទេ');
+        return;
+      }
+
+      const nextSession = {
+        sessionToken: loginData.sessionToken,
+        shopId: loginData.shop.id,
+        slug: loginData.shop.slug,
+        publicKeyJwk: loginData.shop.publicKeyJwk,
+        privateKeyJwk: vault.privateKeyJwk,
+        catalogKeyB64Url: vault.catalogKeyB64Url,
+        sellerSecretKeyB64Url: vault.sellerSecretKeyB64Url,
+      };
+      saveSession(nextSession);
+      setLoginPassword('');
+    } catch {
+      setAuthError('លេខសម្គាល់ហាង ឬពាក្យសម្ងាត់មិនត្រឹមត្រូវ');
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleLogout = async () => {
+    if (session?.sessionToken) {
+      fetch('/api/auth/logout', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${session.sessionToken}` },
+      }).catch(() => {});
+    }
+    saveSession(null);
+    setOrders([]);
+    setProducts([]);
+  };
+
+  const selectedOrder = useMemo(
+    () => orders.find((o) => o.id === selectedOrderId) || orders[0] || null,
+    [orders, selectedOrderId]
+  );
+
+  useEffect(() => {
+    setDriverInput(selectedOrder?.delivery?.driverInfo || '');
+  }, [selectedOrder?.id, selectedOrder?.delivery?.driverInfo]);
+
+  const filteredOrders = useMemo(() => {
+    return orders.filter((o) => {
+      if (statusFilter !== 'all' && o.status !== statusFilter) return false;
+      if (orderSearch.trim()) {
+        const q = orderSearch.trim().toLowerCase();
+        const match =
+          o.invoiceNumber.toLowerCase().includes(q) ||
+          o.customer?.name?.toLowerCase().includes(q) ||
+          o.customer?.phone?.toLowerCase().includes(q);
+        if (!match) return false;
+      }
+      return true;
+    });
+  }, [orders, statusFilter, orderSearch]);
+
+  const totalRevenue = useMemo(
+    () =>
+      orders
+        .filter((o) => o.status !== 'cancelled')
+        .reduce((sum, o) => sum + Number(o.grandTotal || 0), 0),
+    [orders]
+  );
+
+  const activeDeliveries = useMemo(
+    () =>
+      orders.filter((o) => o.status === 'preparing' || o.status === 'shipping')
+        .length,
+    [orders]
+  );
+
+  const isLocalHost =
+    window.location.hostname === 'localhost' ||
+    window.location.hostname === '127.0.0.1';
+  const shareOrigin = isLocalHost && publicOrigin ? publicOrigin : window.location.origin;
+
+  const privateBuyerUrl = session
+    ? `${shareOrigin}/shop/${session.slug}#k=${session.catalogKeyB64Url}`
+    : '';
+
+  const handleCopyShopLink = async () => {
+    if (!privateBuyerUrl) return;
+    try {
+      await navigator.clipboard.writeText(privateBuyerUrl);
+      setCopiedShopLink(true);
+      setTimeout(() => setCopiedShopLink(false), 2000);
+    } catch {
+      // ignore
+    }
+  };
+
+  // Product & Order encrypted mutations
+  const handleProductImagePick = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadError('');
+    setUploadingImage(true);
+    try {
+      const compressed = await compressImageToDataUrl(file, 640, 0.82);
+      setNewProdImage(compressed);
+    } catch (err) {
+      setUploadError(err.message || 'មិនអាចអានរូបភាពបានទេ');
+    } finally {
+      setUploadingImage(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
+
+  const handleCreateProduct = async (e) => {
+    e.preventDefault();
+    const rawVal = Number(newProdPrice);
+    if (!newProdTitle.trim() || !newProdPrice || Number.isNaN(rawVal) || rawVal <= 0 || !session) return;
+    setCreatingProduct(true);
+    try {
+      const catalogKey = await importAesKeyB64Url(session.catalogKeyB64Url);
+      const priceNum =
+        priceCurrency === 'KHR'
+          ? Number((rawVal / EXCHANGE_RATE).toFixed(4))
+          : Number(rawVal.toFixed(2));
+      const productBody = {
+        title: newProdTitle.trim(),
+        subtitle: newProdSubtitle.trim(),
+        category: newProdCategory,
+        price: priceNum,
+        originalPrice: priceNum,
+        soldCount: 0,
+        rating: 5.0,
+        stock: Math.max(0, Number(newProdStock) || 0),
+        shopName: shopProfile.name,
+        badge: 'ស្តុកហាង',
+        variants: ['ស្តង់ដារ'],
+        image: newProdImage,
+        active: true,
+      };
+      const encryptedData = await encryptJson(catalogKey, productBody);
+      const res = await fetch('/api/seller/products', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.sessionToken}`,
+        },
+        body: JSON.stringify({ encryptedData }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setProducts((prev) => [
+          { id: data.product.id, shopId: session.shopId, ...productBody },
+          ...prev,
+        ]);
+        setNewProdTitle('');
+        setNewProdSubtitle('');
+        setNewProdPrice('');
+        setNewProdImage('');
+      }
+    } finally {
+      setCreatingProduct(false);
+    }
+  };
+
+  const updateEncryptedProduct = async (prod, patch) => {
+    if (!session) return;
+    const catalogKey = await importAesKeyB64Url(session.catalogKeyB64Url);
+    const updatedBody = {
+      title: prod.title,
+      subtitle: prod.subtitle,
+      category: prod.category,
+      price: prod.price,
+      originalPrice: prod.originalPrice,
+      soldCount: prod.soldCount,
+      rating: prod.rating,
+      stock: prod.stock,
+      shopName: shopProfile.name,
+      badge: prod.badge,
+      variants: prod.variants,
+      image: prod.image,
+      active: prod.active,
+      ...patch,
+    };
+    const encryptedData = await encryptJson(catalogKey, updatedBody);
+    const res = await fetch(`/api/seller/products/${prod.id}`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${session.sessionToken}`,
+      },
+      body: JSON.stringify({ encryptedData }),
+    });
+    if (res.ok) {
+      setProducts((prev) =>
+        prev.map((p) => (p.id === prod.id ? { ...p, ...updatedBody } : p))
+      );
+    }
+  };
+
+  const handleDeleteProduct = async (id) => {
+    if (!session) return;
+    const res = await fetch(`/api/seller/products/${id}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${session.sessionToken}` },
+    });
+    if (res.ok) {
+      setProducts((prev) => prev.filter((p) => p.id !== id));
+    }
+  };
+
+  const handleSelectOrder = async (order) => {
+    setSelectedOrderId(order.id);
+    if (!order.sellerRead && session) {
+      const res = await fetch(`/api/seller/orders/${order.id}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.sessionToken}`,
+        },
+        body: JSON.stringify({ sellerRead: true }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setOrders((prev) =>
+          prev.map((o) => (o.id === order.id ? { ...o, sellerRead: true } : o))
+        );
+        setUnreadCount(data.unreadCount);
+      }
+    }
+  };
+
+  const handleMarkAllRead = async () => {
+    if (!session) return;
+    await fetch('/api/seller/orders/mark-all-read', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${session.sessionToken}` },
+    });
+    setUnreadCount(0);
+    setOrders((prev) => prev.map((o) => ({ ...o, sellerRead: true })));
+    setBellPopupOpen(false);
+  };
+
+  const handleStatusChange = async (orderId, status) => {
+    if (!session) return;
+    const res = await fetch(`/api/seller/orders/${orderId}`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${session.sessionToken}`,
+      },
+      body: JSON.stringify({ status, sellerRead: true }),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      setOrders((prev) =>
+        prev.map((o) =>
+          o.id === orderId ? { ...o, status, sellerRead: true } : o
+        )
+      );
+      setUnreadCount(data.unreadCount);
+    }
+  };
+
+  const handleSaveDriverInfo = async (e) => {
+    e.preventDefault();
+    if (!selectedOrder || !session) return;
+    setSavingDriver(true);
+    try {
+      const orderKey = await importAesKeyB64Url(selectedOrder.orderKeyB64Url);
+      const encryptedDeliveryUpdate = await encryptJson(orderKey, {
+        driverInfo: driverInput,
+      });
+      const res = await fetch(`/api/seller/orders/${selectedOrder.id}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.sessionToken}`,
+        },
+        body: JSON.stringify({ encryptedDeliveryUpdate }),
+      });
+      if (res.ok) {
+        setOrders((prev) =>
+          prev.map((o) =>
+            o.id === selectedOrder.id
+              ? { ...o, delivery: { ...o.delivery, driverInfo: driverInput } }
+              : o
+          )
+        );
+      }
+    } finally {
+      setSavingDriver(false);
+    }
+  };
+
+  const handleSendInvoiceToCustomer = async (e) => {
+    e.preventDefault();
+    if (!selectedOrder || !session) return;
+    setSendingInvoice(true);
+    try {
+      const orderKey = await importAesKeyB64Url(selectedOrder.orderKeyB64Url);
+      const sellerSecretKey = await importAesKeyB64Url(
+        session.sellerSecretKeyB64Url
+      );
+
+      const sentAt = new Date().toISOString();
+      const encryptedBankPayload = await encryptJson(orderKey, {
+        bankInfo: { ...bankAccount },
+        sentAt,
+      });
+      const encryptedBankAccount = await encryptJson(
+        sellerSecretKey,
+        bankAccount
+      );
+
+      // Save default bank account encrypted for seller + send wrapped payload for customer
+      await fetch('/api/seller/shop', {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.sessionToken}`,
+        },
+        body: JSON.stringify({ encryptedBankAccount }),
+      });
+
+      const res = await fetch(
+        `/api/seller/orders/${selectedOrder.id}/send-invoice`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${session.sessionToken}`,
+          },
+          body: JSON.stringify({ encryptedBankPayload }),
+        }
+      );
+
+      if (res.ok) {
+        const data = await res.json();
+        const updatedOrder = {
+          ...selectedOrder,
+          sentToCustomer: true,
+          sentAt,
+          paymentStatus:
+            selectedOrder.paymentStatus === 'paid' ? 'paid' : 'awaiting_payment',
+          bankInfo: { ...bankAccount },
+        };
+        setOrders((prev) =>
+          prev.map((o) => (o.id === selectedOrder.id ? updatedOrder : o))
+        );
+        setUnreadCount(data.unreadCount ?? 0);
+        setSendSuccessOrder(updatedOrder);
+      }
+    } finally {
+      setSendingInvoice(false);
+    }
+  };
+
+  const handlePaymentStatusUpdate = async (orderId, paymentStatus) => {
+    if (!session) return;
+    const res = await fetch(`/api/seller/orders/${orderId}`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${session.sessionToken}`,
+      },
+      body: JSON.stringify({ paymentStatus, sellerRead: true }),
+    });
+    if (res.ok) {
+      setOrders((prev) =>
+        prev.map((o) => (o.id === orderId ? { ...o, paymentStatus } : o))
+      );
+    }
+  };
+
+  const handleSaveShopSettings = async (e) => {
+    e.preventDefault();
+    if (!session) return;
+    setSavingShop(true);
+    setShopSavedMsg('');
+    try {
+      const catalogKey = await importAesKeyB64Url(session.catalogKeyB64Url);
+      const sellerSecretKey = await importAesKeyB64Url(
+        session.sellerSecretKeyB64Url
+      );
+      const encryptedProfile = await encryptJson(catalogKey, shopProfile);
+      const encryptedBankAccount = await encryptJson(
+        sellerSecretKey,
+        bankAccount
+      );
+      const res = await fetch('/api/seller/shop', {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.sessionToken}`,
+        },
+        body: JSON.stringify({ encryptedProfile, encryptedBankAccount }),
+      });
+      if (res.ok) {
+        setShopSavedMsg('បានអ៊ីនគ្រីប និងរក្សាទុកព័ត៌មានអាជីវកម្មរួចរាល់!');
+        setTimeout(() => setShopSavedMsg(''), 3000);
+      }
+    } finally {
+      setSavingShop(false);
+    }
+  };
+
+  const buildOrderShareLink = (order) => {
+    if (!session || !order) return '';
+    return `${shareOrigin}/shop/${session.slug}?inv=${encodeURIComponent(
+      order.id
+    )}#k=${session.catalogKeyB64Url}&ok=${order.orderKeyB64Url}`;
+  };
+
+  const handleCopyShareMessage = async (order) => {
+    const link = buildOrderShareLink(order);
+    const text = buildInvoiceShareText(
+      order,
+      order.bankInfo || bankAccount,
+      ''
+    ) + `\n🔗 មើលវិក្កយបត្រ & ស្កេនបង់ប្រាក់: ${link}`;
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedShareText(true);
+      setTimeout(() => setCopiedShareText(false), 2000);
+    } catch {
+      // ignore
+    }
+  };
+
+  // ================= AUTHENTICATION GATE (PRIVATE SELLER ONLY) =================
+  if (!session) {
+    return (
+      <div className="min-h-screen flex flex-col bg-[#F6F4F0]">
+        <div className="h-1.5 w-full khmer-border-strip" />
+        <header className="bg-stone-900 text-white shadow">
+          <div className="max-w-4xl mx-auto px-4 py-3.5 flex items-center justify-between">
+            <button
+              type="button"
+              onClick={onNavigateHome}
+              className="cursor-pointer text-left"
+            >
+              <KhmerLogo subtitle="ច្រកចូលឯកជនសម្រាប់អ្នកលក់" />
+            </button>
+            <div className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-300 bg-emerald-950/60 px-3 py-1.5 rounded-full border border-emerald-700/50">
+              <ShieldCheck className="w-4 h-4" />
+              E2EE Private Vault
+            </div>
+          </div>
+        </header>
+
+        <main className="flex-1 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-lg w-full shadow-xl border border-stone-200 overflow-hidden">
+            {/* Mode Switcher: Create Shop first by default for new sellers */}
+            <div className="grid grid-cols-2 bg-stone-100 p-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthMode('register');
+                  setAuthError('');
+                }}
+                className={`py-2.5 rounded-2xl text-sm font-extrabold transition cursor-pointer ${
+                  authMode === 'register'
+                    ? 'bg-white text-[#FF5000] shadow-xs'
+                    : 'text-stone-600'
+                }`}
+              >
+                + បង្កើតហាងឯកជនថ្មី
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthMode('login');
+                  setAuthError('');
+                }}
+                className={`py-2.5 rounded-2xl text-sm font-extrabold transition cursor-pointer ${
+                  authMode === 'login'
+                    ? 'bg-white text-[#FF5000] shadow-xs'
+                    : 'text-stone-600'
+                }`}
+              >
+                ចូលគណនីហាងរបស់ខ្ញុំ
+              </button>
+            </div>
+
+            <div className="p-6 space-y-4">
+              <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-3 text-xs text-emerald-900 flex items-start gap-2">
+                <Lock className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
+                <span>
+                  ពាក្យសម្ងាត់របស់អ្នកមិនត្រូវបានផ្ញើទៅម៉ាស៊ីនមេទេ — ទិន្នន័យទាំងអស់ត្រូវបានអ៊ីនគ្រីបនៅលើឧបករណ៍អ្នកផ្ទាល់ ដើម្បីកុំឱ្យអ្នកណា (រួមទាំងអ្នកបង្កើតអេប) មើលឃើញឡើយ។
+                </span>
+              </div>
+
+              {authError && (
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold">
+                  {authError}
+                </div>
+              )}
+
+              {authMode === 'login' ? (
+                <form onSubmit={handleLogin} className="space-y-4">
+                  <div>
+                    <label className="block text-xs font-bold text-stone-600 mb-1">
+                      កូដលីងហាងរបស់អ្នក (Shop ID) *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={loginSlug}
+                      onChange={(e) => setLoginSlug(e.target.value)}
+                      placeholder="ឧ. yeay-ny-cashew"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 text-sm font-mono focus:outline-none focus:border-[#FF5000]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-stone-600 mb-1">
+                      ពាក្យសម្ងាត់ដោះសោទិន្នន័យ *
+                    </label>
+                    <input
+                      type="password"
+                      required
+                      value={loginPassword}
+                      onChange={(e) => setLoginPassword(e.target.value)}
+                      placeholder="••••••••"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 text-sm focus:outline-none focus:border-[#FF5000]"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={authBusy}
+                    className="w-full py-3 rounded-2xl bg-[#FF5000] hover:bg-[#EA580C] text-white font-extrabold text-sm shadow cursor-pointer flex items-center justify-center gap-2"
+                  >
+                    <KeyRound className="w-4 h-4" />
+                    {authBusy ? 'កំពុងដោះសោទិន្នន័យ...' : 'ដោះសោ និងចូលផ្ទាំងលក់'}
+                  </button>
+                </form>
+              ) : (
+                <form onSubmit={handleRegister} className="space-y-3">
+                  <div>
+                    <label className="block text-xs font-bold text-stone-600 mb-1">
+                      ឈ្មោះអាជីវកម្មរបស់អ្នក *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={regName}
+                      onChange={(e) => setRegName(e.target.value)}
+                      placeholder="ឧ. នំឃុកឃីចន្ទី កូនខ្មែរ"
+                      className="w-full px-3.5 py-2 rounded-xl border border-stone-300 text-sm focus:outline-none focus:border-[#FF5000]"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-stone-600 mb-1">
+                      កូដលីងហាង (Shop ID - សម្រាប់ Login និងបង្កើតលីង /shop/...)
+                    </label>
+                    <input
+                      type="text"
+                      value={regSlug}
+                      onChange={(e) => setRegSlug(e.target.value)}
+                      placeholder="ឧ. cashew-kh (ទុកទទេនឹងបង្កើតអូតូ)"
+                      className="w-full px-3.5 py-2 rounded-xl border border-stone-300 text-sm font-mono focus:outline-none focus:border-[#FF5000]"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block text-xs font-bold text-stone-600 mb-1">
+                        លេខទូរស័ព្ទទំនាក់ទំនងហាង *
+                      </label>
+                      <input
+                        type="tel"
+                        required
+                        value={regPhone}
+                        onChange={(e) => setRegPhone(e.target.value)}
+                        placeholder="ឧ. 012 345 678"
+                        className="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs focus:outline-none focus:border-[#FF5000]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-stone-600 mb-1">
+                        អាសយដ្ឋាន / ទីតាំងហាង *
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={regAddress}
+                        onChange={(e) => setRegAddress(e.target.value)}
+                        placeholder="ឧ. ភ្នំពេញ / កំពង់ចាម"
+                        className="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs focus:outline-none focus:border-[#FF5000]"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Optional Logo upload */}
+                  <div>
+                    <input
+                      ref={regLogoRef}
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const f = e.target.files?.[0];
+                        if (!f) return;
+                        const dataUrl = await compressImageToDataUrl(f, 320, 0.8);
+                        setRegLogo(dataUrl);
+                      }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => regLogoRef.current?.click()}
+                      className="w-full p-2.5 rounded-xl border border-dashed border-stone-300 hover:border-[#FF5000] flex items-center gap-2.5 text-xs font-bold text-stone-700 cursor-pointer"
+                    >
+                      {regLogo ? (
+                        <img
+                          src={regLogo}
+                          alt="Logo"
+                          className="w-9 h-9 rounded-lg object-cover"
+                        />
+                      ) : (
+                        <ImagePlus className="w-4 h-4 text-[#FF5000]" />
+                      )}
+                      <span>ជ្រើសរូប Logo ហាងពីអាល់ប៊ុម (មិនបង្ខំ)</span>
+                    </button>
+                  </div>
+
+                  {/* ABA / Bank QR Code Upload */}
+                  <div>
+                    <label className="block text-xs font-bold text-stone-600 mb-1">
+                      រូបភាព QR Code ធនាគារ (ABA / KHQR) សម្រាប់ទទួលប្រាក់
+                    </label>
+                    <input
+                      ref={regQrRef}
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const f = e.target.files?.[0];
+                        if (!f) return;
+                        const dataUrl = await compressImageToDataUrl(f, 520, 0.85);
+                        setRegQrImage(dataUrl);
+                      }}
+                    />
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => regQrRef.current?.click()}
+                        className="flex-1 p-2.5 rounded-xl border border-dashed border-amber-300 hover:border-[#FF5000] bg-amber-50/50 flex items-center gap-3 text-left cursor-pointer"
+                      >
+                        {regQrImage ? (
+                          <img
+                            src={regQrImage}
+                            alt="ABA QR Code"
+                            className="w-12 h-12 rounded-lg object-contain bg-white border border-stone-200 shrink-0"
+                          />
+                        ) : (
+                          <div className="w-10 h-10 rounded-xl bg-white border border-amber-200 flex items-center justify-center text-amber-600 shrink-0">
+                            <QrCode className="w-5 h-5" />
+                          </div>
+                        )}
+                        <div className="min-w-0">
+                          <div className="text-xs font-extrabold text-[#FF5000]">
+                            {regQrImage
+                              ? 'ប្តូររូបភាព QR Code (ABA / KHQR)'
+                              : 'ចុចជ្រើសរូប QR Code ធនាគារពីអាល់ប៊ុម'}
+                          </div>
+                          <div className="text-[11px] text-stone-500">
+                            អតិថិជននឹងស្កេន QR នេះពេលទទួលវិក្កយបត្រ
+                          </div>
+                        </div>
+                      </button>
+                      {regQrImage && (
+                        <button
+                          type="button"
+                          onClick={() => setRegQrImage('')}
+                          className="px-2.5 py-2 rounded-xl text-xs font-bold text-rose-600 hover:bg-rose-50 cursor-pointer"
+                        >
+                          លុប
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-stone-600 mb-1">
+                      ពាក្យសម្ងាត់ផ្ទាល់ខ្លួន (កុំឱ្យភ្លេច!) *
+                    </label>
+                    <input
+                      type="password"
+                      required
+                      minLength={4}
+                      value={regPassword}
+                      onChange={(e) => setRegPassword(e.target.value)}
+                      placeholder="យ៉ាងតិច ៤ ខ្ទង់"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 text-sm focus:outline-none focus:border-[#FF5000]"
+                    />
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={authBusy}
+                    className="w-full py-3 rounded-2xl bg-[#FF5000] hover:bg-[#EA580C] text-white font-extrabold text-sm shadow cursor-pointer"
+                  >
+                    {authBusy
+                      ? 'កំពុងបង្កើតសោរអ៊ីនគ្រីប...'
+                      : 'បង្កើតហាងឯកជន & ទទួលលីងហាង ✓'}
+                  </button>
+                </form>
+              )}
+            </div>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
+  // ================= UNLOCKED PRIVATE SELLER WORKSPACE =================
+  return (
+    <div className="min-h-screen flex flex-col bg-[#F4F2EE]">
+      <div className="no-print h-1.5 w-full khmer-border-strip" />
+
+      {/* Seller Top Header */}
+      <header className="no-print sticky top-0 z-30 bg-stone-900 text-white shadow-lg border-b border-stone-800">
+        <div className="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <KhmerLogo
+              title={shopProfile.name || session.slug}
+              subtitle={`E2EE Private Shop · ID: ${session.slug}`}
+              logoUrl={shopProfile.logo || ''}
+            />
+            <span
+              className={`hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold border ${
+                sseConnected
+                  ? 'bg-emerald-950/70 text-emerald-300 border-emerald-700/60'
+                  : 'bg-amber-950/70 text-amber-300 border-amber-700/60'
+              }`}
+            >
+              <Radio className="w-3 h-3 animate-pulse" />
+              {sseConnected ? 'ភ្ជាប់ផ្ទាល់ (Live)' : 'កំពុងភ្ជាប់...'}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2 sm:gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                const next = !soundEnabled;
+                setSoundEnabled(next);
+                if (next) playOrderBell();
+              }}
+              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                soundEnabled
+                  ? 'bg-stone-800 text-amber-300 border-amber-500/40 hover:bg-stone-700'
+                  : 'bg-stone-800 text-stone-400 border-stone-700'
+              }`}
+            >
+              {soundEnabled ? (
+                <Volume2 className="w-4 h-4" />
+              ) : (
+                <VolumeX className="w-4 h-4" />
+              )}
+              <span className="hidden md:inline">
+                {soundEnabled ? 'សំឡេង: បើក' : 'សំឡេង: បិទ'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => playOrderBell()}
+              className="hidden sm:inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-200 text-xs font-semibold border border-stone-700 cursor-pointer"
+            >
+              🔔 សាកល្បងសំឡេង
+            </button>
+
+            {/* Ringing Notification Bell */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setBellPopupOpen((v) => !v)}
+                className={`relative p-2.5 rounded-xl border transition cursor-pointer ${
+                  unreadCount > 0
+                    ? 'bg-[#FF5000] text-white border-orange-400 shadow-lg shadow-orange-600/30'
+                    : 'bg-stone-800 text-stone-200 border-stone-700 hover:bg-stone-700'
+                }`}
+              >
+                {unreadCount > 0 && (
+                  <span className="absolute inset-0 rounded-xl bg-[#FF5000] animate-pulse-ring pointer-events-none" />
+                )}
+                {unreadCount > 0 ? (
+                  <BellRing className="w-5 h-5 animate-bell-ring relative z-10" />
+                ) : (
+                  <Bell className="w-5 h-5 relative z-10" />
+                )}
+                {unreadCount > 0 && (
+                  <span className="absolute -top-1.5 -right-1.5 min-w-5 h-5 px-1 rounded-full bg-amber-300 text-stone-950 text-[11px] font-extrabold flex items-center justify-center shadow z-20">
+                    {unreadCount}
+                  </span>
+                )}
+              </button>
+
+              {bellPopupOpen && (
+                <div className="absolute right-0 mt-2 w-80 bg-white text-stone-900 rounded-2xl shadow-2xl border border-stone-200 overflow-hidden z-50">
+                  <div className="px-4 py-3 bg-stone-50 border-b border-stone-200 flex items-center justify-between">
+                    <span className="font-extrabold text-sm">
+                      ដំណឹងការកម្មង់ ({unreadCount} ថ្មី)
+                    </span>
+                    {unreadCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={handleMarkAllRead}
+                        className="text-xs font-bold text-[#FF5000] hover:underline flex items-center gap-1 cursor-pointer"
+                      >
+                        <CheckCheck className="w-3.5 h-3.5" />
+                        អានទាំងអស់
+                      </button>
+                    )}
+                  </div>
+                  <div className="max-h-72 overflow-y-auto divide-y divide-stone-100">
+                    {orders.slice(0, 6).map((ord) => (
+                      <button
+                        key={ord.id}
+                        type="button"
+                        onClick={() => {
+                          handleSelectOrder(ord);
+                          setActiveTab('invoices');
+                          setBellPopupOpen(false);
+                        }}
+                        className={`w-full text-left px-4 py-3 hover:bg-orange-50/70 transition cursor-pointer ${
+                          !ord.sellerRead ? 'bg-orange-50' : ''
+                        }`}
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="font-mono text-xs font-extrabold text-[#FF5000]">
+                            {ord.invoiceNumber}
+                          </span>
+                          {!ord.sellerRead && (
+                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#FF5000] text-white font-bold">
+                              ថ្មី!
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-xs font-bold text-stone-800 mt-0.5">
+                          {ord.customer?.name} · {formatUSD(ord.grandTotal)}
+                        </div>
+                        <div className="text-[11px] text-stone-500">
+                          {ord.items?.length} មុខ · {formatKhmerDate(ord.createdAt)}
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <a
+              href={privateBuyerUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 text-xs font-extrabold transition"
+            >
+              <ShoppingBag className="w-3.5 h-3.5" />
+              <span>ទំព័រទិញរបស់ហាង</span>
+              <ExternalLink className="w-3 h-3" />
+            </a>
+
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-stone-800 hover:bg-rose-950 text-stone-200 hover:text-rose-200 border border-stone-700 text-xs font-bold cursor-pointer"
+              title="ចាក់សោ និងចាកចេញ"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">ចាក់សោ</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Incoming New Order Toast */}
+      {incomingAlert && (
+        <div className="no-print fixed top-20 right-4 z-50 max-w-sm w-full bg-white rounded-2xl shadow-2xl border-2 border-[#FF5000] p-4">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-xl bg-[#FF5000] text-white flex items-center justify-center shrink-0">
+              <BellRing className="w-5 h-5 animate-bell-ring" />
+            </div>
+            <div className="flex-1">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-extrabold text-[#FF5000]">
+                  🔔 មានការកម្មង់ថ្មីចូលមក!
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setIncomingAlert(null)}
+                  className="text-xs text-stone-400 hover:text-stone-700 cursor-pointer"
+                >
+                  បិទ
+                </button>
+              </div>
+              <div className="font-extrabold text-stone-900 text-sm mt-0.5">
+                វិក្កយបត្រ {incomingAlert.invoiceNumber}
+              </div>
+              <div className="text-xs text-stone-600 mt-0.5">
+                អតិថិជន: <strong>{incomingAlert.customer?.name}</strong> ·{' '}
+                <strong className="text-[#FF5000]">
+                  {formatUSD(incomingAlert.grandTotal)}
+                </strong>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedOrderId(incomingAlert.id);
+                  setActiveTab('invoices');
+                  setIncomingAlert(null);
+                }}
+                className="mt-2.5 w-full py-1.5 rounded-xl bg-[#FF5000] text-white text-xs font-bold cursor-pointer"
+              >
+                បើកមើលវិក្កយបត្រអូតូឥឡូវនេះ →
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 py-5 space-y-5">
+        {/* Private Buyer Link Banner */}
+        <section className="no-print bg-white rounded-2xl p-4 border border-orange-200 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 text-xs">
+            <div className="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+              <ShieldCheck className="w-5 h-5" />
+            </div>
+            <div>
+              <div className="font-extrabold text-stone-900 text-sm">
+                លីងឯកជនសម្រាប់អតិថិជនរបស់ «{shopProfile.name}»
+              </div>
+              <div className="text-stone-500">
+                មានតែអតិថិជនដែលមានលីងនេះប៉ុណ្ណោះ ទើបអាចចូលមើល និងកម្មង់ទំនិញរបស់អ្នកបាន (ទិន្នន័យត្រូវបានអ៊ីនគ្រីប 100%)
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 bg-orange-50/80 border border-orange-200 rounded-xl px-3 py-2">
+            <Link2 className="w-4 h-4 text-[#FF5000] shrink-0" />
+            <code className="text-xs font-mono font-bold text-[#FF5000] max-w-[260px] truncate select-all">
+              {privateBuyerUrl}
+            </code>
+            <button
+              type="button"
+              onClick={handleCopyShopLink}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white hover:bg-orange-100 border border-orange-300 text-[#FF5000] text-xs font-extrabold cursor-pointer"
+            >
+              {copiedShopLink ? (
+                <>
+                  <Check className="w-3.5 h-3.5" /> បានចម្លង!
+                </>
+              ) : (
+                <>
+                  <Copy className="w-3.5 h-3.5" /> ចម្លងលីង
+                </>
+              )}
+            </button>
+            <a
+              href={`https://t.me/share/url?url=${encodeURIComponent(
+                privateBuyerUrl
+              )}&text=${encodeURIComponent(
+                `សូមស្វាគមន៍មកកាន់ ${shopProfile.name}! ចុចលីងខាងក្រោមដើម្បីកម្មង់ទំនិញ៖`
+              )}`}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold"
+            >
+              <Send className="w-3 h-3" /> Telegram
+            </a>
+          </div>
+        </section>
+
+        {/* KPI Cards */}
+        <section className="no-print grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+          <div className="bg-white rounded-2xl p-4 border border-stone-200 shadow-xs">
+            <div className="flex items-center justify-between text-xs font-bold text-stone-500">
+              <span>វិក្កយបត្រសរុប</span>
+              <FileText className="w-4 h-4 text-[#FF5000]" />
+            </div>
+            <div className="text-2xl font-extrabold text-stone-900 mt-1">
+              {orders.length}
+            </div>
+            <div className="text-[11px] text-stone-400 mt-0.5">
+              អ៊ីនគ្រីបឯកជន 100%
+            </div>
+          </div>
+
+          <div
+            className={`rounded-2xl p-4 border shadow-xs ${
+              unreadCount > 0
+                ? 'bg-orange-50 border-[#FF5000]'
+                : 'bg-white border-stone-200'
+            }`}
+          >
+            <div className="flex items-center justify-between text-xs font-bold text-stone-600">
+              <span>ការកម្មង់ថ្មី (មិនទាន់អាន)</span>
+              <BellRing
+                className={`w-4 h-4 ${
+                  unreadCount > 0
+                    ? 'text-[#FF5000] animate-bell-ring'
+                    : 'text-stone-400'
+                }`}
+              />
+            </div>
+            <div className="text-2xl font-extrabold text-[#FF5000] mt-1">
+              {unreadCount}
+            </div>
+            <div className="text-[11px] text-stone-500 mt-0.5">
+              លោតកណ្តឹងភ្លាមពេលអតិថិជនទិញ
+            </div>
+          </div>
+
+          <div className="bg-white rounded-2xl p-4 border border-stone-200 shadow-xs">
+            <div className="flex items-center justify-between text-xs font-bold text-stone-500">
+              <span>ចំណូលសរុប</span>
+              <DollarSign className="w-4 h-4 text-emerald-600" />
+            </div>
+            <div className="text-2xl font-extrabold text-emerald-600 mt-1">
+              {formatUSD(totalRevenue)}
+            </div>
+            <div className="text-[11px] text-stone-400 mt-0.5">
+              ≈ {formatKHR(totalRevenue)}
+            </div>
+          </div>
+
+          <div className="bg-white rounded-2xl p-4 border border-stone-200 shadow-xs">
+            <div className="flex items-center justify-between text-xs font-bold text-stone-500">
+              <span>កំពុងដឹកជញ្ជូន / រៀបចំ</span>
+              <Truck className="w-4 h-4 text-blue-600" />
+            </div>
+            <div className="text-2xl font-extrabold text-stone-900 mt-1">
+              {activeDeliveries}
+            </div>
+            <div className="text-[11px] text-stone-400 mt-0.5">
+              ទំនិញកំពុងដំណើរការ
+            </div>
+          </div>
+        </section>
+
+        {/* Navigation Tabs */}
+        <section className="no-print flex flex-wrap items-center justify-between gap-3">
+          <div className="inline-flex flex-wrap bg-white p-1 rounded-2xl border border-stone-200 shadow-xs gap-1">
+            <button
+              type="button"
+              onClick={() => setActiveTab('invoices')}
+              className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-extrabold transition cursor-pointer ${
+                activeTab === 'invoices'
+                  ? 'bg-[#FF5000] text-white shadow'
+                  : 'text-stone-600 hover:text-stone-900'
+              }`}
+            >
+              <FileText className="w-4 h-4" />
+              <span>វិក្កយបត្រអូតូ & ការកម្មង់ ({orders.length})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('products')}
+              className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-extrabold transition cursor-pointer ${
+                activeTab === 'products'
+                  ? 'bg-[#FF5000] text-white shadow'
+                  : 'text-stone-600 hover:text-stone-900'
+              }`}
+            >
+              <Package className="w-4 h-4" />
+              <span>ស្តុកទំនិញរបស់ហាង ({products.length})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('settings')}
+              className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-extrabold transition cursor-pointer ${
+                activeTab === 'settings'
+                  ? 'bg-[#FF5000] text-white shadow'
+                  : 'text-stone-600 hover:text-stone-900'
+              }`}
+            >
+              <Settings className="w-4 h-4" />
+              <span>កំណត់ឈ្មោះអាជីវកម្ម & កុងធនាគារ</span>
+            </button>
+          </div>
+
+          {unreadCount > 0 && activeTab === 'invoices' && (
+            <button
+              type="button"
+              onClick={handleMarkAllRead}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-orange-50 text-[#FF5000] border border-orange-200 text-xs font-extrabold cursor-pointer"
+            >
+              <CheckCheck className="w-4 h-4" />
+              សម្គាល់ថាបានអានទាំងអស់ ({unreadCount})
+            </button>
+          )}
+        </section>
+
+        {/* Tab 1: Auto Invoices & Orders */}
+        {activeTab === 'invoices' && (
+          <section className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+            <div className="no-print lg:col-span-4 bg-white rounded-2xl border border-stone-200 shadow-xs overflow-hidden">
+              <div className="p-3.5 border-b border-stone-200 space-y-2.5 bg-stone-50">
+                <div className="flex items-center bg-white rounded-xl border border-stone-200 px-3 py-1.5">
+                  <Search className="w-4 h-4 text-stone-400 mr-2" />
+                  <input
+                    type="text"
+                    value={orderSearch}
+                    onChange={(e) => setOrderSearch(e.target.value)}
+                    placeholder="ស្វែងរកលេខវិក្កយបត្រ, ឈ្មោះ, ទូរស័ព្ទ..."
+                    className="w-full text-xs focus:outline-none"
+                  />
+                </div>
+                <div className="flex gap-1.5 overflow-x-auto pb-0.5">
+                  {[
+                    { id: 'all', label: 'ទាំងអស់' },
+                    { id: 'pending', label: 'ថ្មី/រង់ចាំ' },
+                    { id: 'preparing', label: 'រៀបចំ' },
+                    { id: 'shipping', label: 'កំពុងដឹក' },
+                    { id: 'delivered', label: 'រួចរាល់' },
+                  ].map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setStatusFilter(f.id)}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold whitespace-nowrap cursor-pointer ${
+                        statusFilter === f.id
+                          ? 'bg-stone-900 text-amber-300'
+                          : 'bg-white text-stone-600 border border-stone-200'
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="divide-y divide-stone-100 max-h-[650px] overflow-y-auto">
+                {filteredOrders.length === 0 ? (
+                  <div className="p-8 text-center text-xs text-stone-500">
+                    មិនទាន់មានការកម្មង់ចូលមកនៅឡើយទេ — សូមបញ្ចូលទំនិញក្នុងស្តុក រួចផ្ញើលីងហាងទៅអតិថិជន!
+                  </div>
+                ) : (
+                  filteredOrders.map((ord) => {
+                    const isSelected = selectedOrder?.id === ord.id;
+                    const meta =
+                      ORDER_STATUS_META[ord.status] || ORDER_STATUS_META.pending;
+                    return (
+                      <button
+                        key={ord.id}
+                        type="button"
+                        onClick={() => handleSelectOrder(ord)}
+                        className={`w-full text-left p-3.5 transition cursor-pointer border-l-4 ${
+                          isSelected
+                            ? 'bg-orange-50/80 border-l-[#FF5000]'
+                            : !ord.sellerRead
+                              ? 'bg-amber-50/60 border-l-amber-500 hover:bg-orange-50/40'
+                              : 'bg-white border-l-transparent hover:bg-stone-50'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono text-xs font-extrabold text-[#FF5000]">
+                              {ord.invoiceNumber}
+                            </span>
+                            {!ord.sellerRead && (
+                              <span className="px-1.5 py-0.5 rounded bg-[#FF5000] text-white text-[10px] font-extrabold animate-pulse">
+                                ថ្មី!
+                              </span>
+                            )}
+                          </div>
+                          <span className="text-sm font-extrabold text-stone-900">
+                            {formatUSD(ord.grandTotal)}
+                          </span>
+                        </div>
+                        <div className="mt-1 font-bold text-xs text-stone-800">
+                          {ord.customer?.name} · {ord.customer?.phone}
+                        </div>
+                        <div className="mt-1.5 flex items-center justify-between gap-2">
+                          <span
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${meta.color}`}
+                          >
+                            {meta.label}
+                          </span>
+                          <span className="text-[11px] text-stone-400">
+                            {ord.items?.length || 0} មុខ · {ord.customer?.province}
+                          </span>
+                        </div>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+
+            <div className="lg:col-span-8 space-y-4">
+              {selectedOrder ? (
+                <>
+                  <div className="no-print bg-white rounded-2xl p-4 border border-stone-200 shadow-xs space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <span className="text-xs font-extrabold text-stone-700">
+                        គ្រប់គ្រងស្ថានភាពការកម្មង់ & ដឹកជញ្ជូន:
+                      </span>
+                      <div className="flex flex-wrap gap-1.5">
+                        {Object.entries(ORDER_STATUS_META).map(([key, meta]) => (
+                          <button
+                            key={key}
+                            type="button"
+                            onClick={() =>
+                              handleStatusChange(selectedOrder.id, key)
+                            }
+                            className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                              selectedOrder.status === key
+                                ? 'bg-stone-900 text-amber-300 border-stone-900 shadow-xs'
+                                : 'bg-white text-stone-600 border-stone-200 hover:border-stone-400'
+                            }`}
+                          >
+                            {meta.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <form
+                      onSubmit={handleSaveDriverInfo}
+                      className="pt-3 border-t border-stone-100 flex flex-col sm:flex-row gap-2"
+                    >
+                      <div className="flex-1 flex items-center gap-2 bg-stone-50 border border-stone-200 rounded-xl px-3 py-2">
+                        <Truck className="w-4 h-4 text-[#FF5000] shrink-0" />
+                        <input
+                          type="text"
+                          value={driverInput}
+                          onChange={(e) => setDriverInput(e.target.value)}
+                          placeholder="បញ្ចូលឈ្មោះ/លេខអ្នកដឹក ឬលេខតាមដាន..."
+                          className="w-full text-xs bg-transparent focus:outline-none"
+                        />
+                      </div>
+                      <button
+                        type="submit"
+                        disabled={savingDriver}
+                        className="px-4 py-2 rounded-xl bg-[#FF5000] hover:bg-[#EA580C] text-white text-xs font-bold cursor-pointer shrink-0"
+                      >
+                        {savingDriver ? 'កំពុងរក្សាទុក...' : 'រក្សាទុកព័ត៌មានដឹក'}
+                      </button>
+                    </form>
+
+                    {selectedOrder.sentToCustomer && (
+                      <div className="pt-3 border-t border-stone-100 flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-stone-600 flex items-center gap-1.5">
+                          <Landmark className="w-4 h-4 text-amber-600" />
+                          ស្ថានភាពបាញ់ប្រាក់របស់អតិថិជន៖
+                        </span>
+                        <div className="flex flex-wrap gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handlePaymentStatusUpdate(
+                                selectedOrder.id,
+                                'awaiting_payment'
+                              )
+                            }
+                            className={`px-3 py-1.5 rounded-xl text-xs font-bold border cursor-pointer ${
+                              selectedOrder.paymentStatus === 'awaiting_payment'
+                                ? 'bg-amber-100 text-amber-900 border-amber-300'
+                                : 'bg-white text-stone-600 border-stone-200'
+                            }`}
+                          >
+                            រង់ចាំបាញ់ប្រាក់
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handlePaymentStatusUpdate(selectedOrder.id, 'paid')
+                            }
+                            className={`px-3 py-1.5 rounded-xl text-xs font-bold border cursor-pointer inline-flex items-center gap-1 ${
+                              selectedOrder.paymentStatus === 'paid'
+                                ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                                : 'bg-white text-emerald-700 border-emerald-200 hover:bg-emerald-50'
+                            }`}
+                          >
+                            <BadgeCheck className="w-3.5 h-3.5" />
+                            បានទទួលប្រាក់រួចរាល់ (Paid)
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  <InvoiceView
+                    order={selectedOrder}
+                    actionSlot={
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSendSuccessOrder(null);
+                          setSendModalOpen(true);
+                        }}
+                        className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-[#FF5000] to-[#EA580C] hover:opacity-95 text-white text-sm font-extrabold transition cursor-pointer shadow-sm"
+                      >
+                        <Send className="w-4 h-4" />
+                        {selectedOrder.sentToCustomer
+                          ? 'ផ្ញើវិក្កយបត្រ & កុងធនាគារម្តងទៀត'
+                          : 'ផ្ញើវិក្កយបត្រ & កុងធនាគារទៅអតិថិជន'}
+                      </button>
+                    }
+                  />
+                </>
+              ) : (
+                <div className="bg-white rounded-2xl p-12 text-center border border-stone-200 text-stone-500">
+                  មិនទាន់មានវិក្កយបត្រនៅឡើយ — សូមបន្ថែមទំនិញក្នុង Tab «ស្តុកទំនិញរបស់ហាង» រួចចម្លងលីងផ្ញើឱ្យអតិថិជនកម្មង់!
+                </div>
+              )}
+            </div>
+          </section>
+        )}
+
+        {/* Tab 2: Product Stock */}
+        {activeTab === 'products' && (
+          <section className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+            <form
+              onSubmit={handleCreateProduct}
+              className="lg:col-span-4 bg-white rounded-2xl p-5 border border-stone-200 shadow-xs space-y-3.5"
+            >
+              <div className="flex items-center gap-2 font-extrabold text-stone-900">
+                <Sparkles className="w-4 h-4 text-[#FF5000]" />
+                <span>បញ្ចូលទំនិញក្នុងស្តុករបស់ហាង</span>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-stone-600 mb-1">
+                  ឈ្មោះទំនិញ *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={newProdTitle}
+                  onChange={(e) => setNewProdTitle(e.target.value)}
+                  placeholder="ឧ. នំឃុកឃីចន្ទី"
+                  className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm focus:outline-none focus:border-[#FF5000]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-stone-600 mb-1">
+                  ការពិពណ៌នាខ្លី
+                </label>
+                <div className="flex items-center rounded-xl border border-stone-300 bg-white overflow-hidden focus-within:border-[#FF5000]">
+                  <input
+                    type="text"
+                    value={newProdSubtitle}
+                    onChange={(e) => setNewProdSubtitle(e.target.value)}
+                    placeholder="ឧ. គុណភាពល្អ សាច់ក្រាស់"
+                    className="flex-1 min-w-0 px-3 py-2 text-sm focus:outline-none"
+                  />
+                  <select
+                    value=""
+                    onChange={(e) => {
+                      if (e.target.value) setNewProdSubtitle(e.target.value);
+                    }}
+                    className="bg-stone-50 border-l border-stone-200 px-2 py-2 text-xs font-bold text-stone-700 focus:outline-none cursor-pointer shrink-0"
+                    title="ជ្រើសការពិពណ៌នាស្រាប់"
+                  >
+                    <option value="">ជ្រើសស្រាប់</option>
+                    {PRESET_DESCRIPTIONS.map((desc) => (
+                      <option key={desc} value={desc}>
+                        {desc}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-xs font-bold text-stone-600 mb-1">
+                    តម្លៃលក់ *
+                  </label>
+                  <div className="flex items-center rounded-xl border border-stone-300 bg-white overflow-hidden focus-within:border-[#FF5000]">
+                    <input
+                      type="number"
+                      step={priceCurrency === 'USD' ? '0.01' : '100'}
+                      min={priceCurrency === 'USD' ? '0.01' : '100'}
+                      required
+                      value={newProdPrice}
+                      onChange={(e) => setNewProdPrice(e.target.value)}
+                      placeholder={priceCurrency === 'USD' ? '2.50' : '10000'}
+                      className="flex-1 min-w-0 px-3 py-2 text-sm focus:outline-none"
+                    />
+                    <select
+                      value={priceCurrency}
+                      onChange={(e) => {
+                        const next = e.target.value;
+                        if (newProdPrice && !Number.isNaN(Number(newProdPrice))) {
+                          const cur = Number(newProdPrice);
+                          setNewProdPrice(
+                            next === 'KHR'
+                              ? String(Math.round(cur * EXCHANGE_RATE))
+                              : (cur / EXCHANGE_RATE).toFixed(2)
+                          );
+                        }
+                        setPriceCurrency(next);
+                      }}
+                      className="bg-stone-50 border-l border-stone-200 px-2 py-2 text-xs font-extrabold text-[#FF5000] focus:outline-none cursor-pointer shrink-0"
+                    >
+                      <option value="USD">$</option>
+                      <option value="KHR">៛</option>
+                    </select>
+                  </div>
+                  {newProdPrice && !Number.isNaN(Number(newProdPrice)) && (
+                    <div className="text-[11px] text-stone-500 mt-1 font-semibold">
+                      {priceCurrency === 'USD'
+                        ? `≈ ${formatKHR(Number(newProdPrice))}`
+                        : `≈ ${formatUSD(Number(newProdPrice) / EXCHANGE_RATE)}`}
+                    </div>
+                  )}
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-stone-600 mb-1">
+                    ចំនួនស្តុក
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={newProdStock}
+                    onChange={(e) => setNewProdStock(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm focus:outline-none focus:border-[#FF5000]"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-stone-600 mb-1">
+                  ប្រភេទទំនិញ
+                </label>
+                <select
+                  value={newProdCategory}
+                  onChange={(e) => setNewProdCategory(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm bg-white focus:outline-none focus:border-[#FF5000]"
+                >
+                  {categories.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-stone-600 mb-1.5">
+                  រូបភាពទំនិញ (ជ្រើសពីអាល់ប៊ុមរបស់អ្នក — អ៊ីនគ្រីប 100%)
+                </label>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={handleProductImagePick}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={uploadingImage}
+                  className="w-full p-3 rounded-2xl border-2 border-dashed border-orange-300 hover:border-[#FF5000] bg-orange-50/50 hover:bg-orange-50 transition flex items-center gap-3.5 text-left cursor-pointer"
+                >
+                  <div className="w-16 h-16 rounded-xl overflow-hidden border border-stone-200 bg-white shrink-0 flex items-center justify-center">
+                    {newProdImage ? (
+                      <img
+                        src={newProdImage}
+                        alt="Preview"
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <ImagePlus className="w-6 h-6 text-[#FF5000]" />
+                    )}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <div className="text-xs font-extrabold text-[#FF5000] flex items-center gap-1.5">
+                      {uploadingImage ? (
+                        <>
+                          <Upload className="w-4 h-4 animate-bounce" />
+                          <span>កំពុងបញ្ចូល & អ៊ីនគ្រីប...</span>
+                        </>
+                      ) : (
+                        <>
+                          <ImagePlus className="w-4 h-4" />
+                          <span>ចុចជ្រើសរូបពីអាល់ប៊ុមរបស់អ្នក</span>
+                        </>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-stone-500 mt-0.5 leading-snug">
+                      រូបភាពត្រូវបានអ៊ីនគ្រីបនៅលើឧបករណ៍អ្នកមុននឹងរក្សាទុក
+                    </p>
+                  </div>
+                </button>
+                {uploadError && (
+                  <p className="text-[11px] text-rose-600 font-bold mt-1">
+                    {uploadError}
+                  </p>
+                )}
+              </div>
+
+              <button
+                type="submit"
+                disabled={creatingProduct}
+                className="w-full py-2.5 rounded-xl bg-[#FF5000] hover:bg-[#EA580C] text-white font-extrabold text-sm flex items-center justify-center gap-1.5 cursor-pointer shadow"
+              >
+                <Plus className="w-4 h-4" />
+                {creatingProduct ? 'កំពុងបញ្ចូល...' : 'ដាក់លក់ក្នុងស្តុកហាង'}
+              </button>
+            </form>
+
+            <div className="lg:col-span-8 bg-white rounded-2xl border border-stone-200 shadow-xs overflow-hidden">
+              <div className="px-5 py-3.5 border-b border-stone-200 bg-stone-50 flex items-center justify-between">
+                <span className="font-extrabold text-sm text-stone-900">
+                  បញ្ជីស្តុកទំនិញរបស់ហាង ({products.length})
+                </span>
+                <span className="text-xs text-stone-500">
+                  អ៊ីនគ្រីបសុវត្ថិភាព · បង្ហាញតែលើលីងហាងរបស់អ្នក
+                </span>
+              </div>
+
+              {products.length === 0 ? (
+                <div className="p-10 text-center text-xs text-stone-500">
+                  មិនទាន់មានទំនិញក្នុងស្តុកទេ — សូមបញ្ចូលទំនិញដំបូងរបស់អ្នកនៅខាងឆ្វេង!
+                </div>
+              ) : (
+                <div className="divide-y divide-stone-100">
+                  {products.map((prod) => (
+                    <div
+                      key={prod.id}
+                      className="p-4 flex flex-wrap sm:flex-nowrap items-center justify-between gap-4 hover:bg-stone-50/60"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-14 h-14 rounded-xl bg-stone-100 border border-stone-200 overflow-hidden shrink-0 flex items-center justify-center">
+                          {prod.image ? (
+                            <img
+                              src={prod.image}
+                              alt={prod.title}
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            <Package className="w-6 h-6 text-stone-400" />
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="font-bold text-sm text-stone-900 truncate">
+                            {prod.title}
+                          </div>
+                          <div className="text-xs text-stone-500 mt-0.5 flex flex-wrap items-center gap-2">
+                            <span className="font-extrabold text-[#FF5000]">
+                              {formatUSD(prod.price)}
+                            </span>
+                            <span className="font-semibold text-stone-600">
+                              ({formatKHR(prod.price)})
+                            </span>
+                            <span>· លក់បាន: {prod.soldCount || 0}</span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        <div className="inline-flex items-center rounded-xl border border-stone-200 bg-stone-50">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateEncryptedProduct(prod, {
+                                stock: Math.max(0, (prod.stock || 0) - 1),
+                              })
+                            }
+                            className="p-1.5 text-stone-600 hover:text-[#FF5000] cursor-pointer"
+                          >
+                            <Minus className="w-3.5 h-3.5" />
+                          </button>
+                          <span className="px-2 text-xs font-extrabold text-stone-800">
+                            ស្តុក {prod.stock}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateEncryptedProduct(prod, {
+                                stock: (prod.stock || 0) + 1,
+                              })
+                            }
+                            className="p-1.5 text-stone-600 hover:text-[#FF5000] cursor-pointer"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateEncryptedProduct(prod, {
+                              active: prod.active === false,
+                            })
+                          }
+                          className={`px-3 py-1.5 rounded-xl text-xs font-bold border cursor-pointer ${
+                            prod.active !== false
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              : 'bg-stone-100 text-stone-500 border-stone-200'
+                          }`}
+                        >
+                          {prod.active !== false ? (
+                            <span className="inline-flex items-center gap-1">
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              កំពុងលក់
+                            </span>
+                          ) : (
+                            'ផ្អាកលក់'
+                          )}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteProduct(prod.id)}
+                          className="p-2 rounded-xl text-stone-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </section>
+        )}
+
+        {/* Tab 3: Shop Settings & Private Bank Account */}
+        {activeTab === 'settings' && (
+          <section className="max-w-3xl bg-white rounded-3xl p-6 border border-stone-200 shadow-xs">
+            <form onSubmit={handleSaveShopSettings} className="space-y-5">
+              <div className="border-b border-stone-200 pb-4">
+                <h2 className="text-lg font-extrabold text-stone-900 flex items-center gap-2">
+                  <Store className="w-5 h-5 text-[#FF5000]" />
+                  ព័ត៌មានអាជីវកម្ម & គណនីធនាគារឯកជន
+                </h2>
+                <p className="text-xs text-stone-500 mt-0.5">
+                  ទិន្នន័យទាំងអស់ត្រូវបានអ៊ីនគ្រីបមុននឹងរក្សាទុក — មានតែអ្នក និងអ្នកទិញដែលអ្នកផ្ញើលីងឱ្យប៉ុណ្ណោះអាចមើលឃើញ
+                </p>
+              </div>
+
+              {shopSavedMsg && (
+                <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4" />
+                  {shopSavedMsg}
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-bold text-stone-600 mb-1">
+                    ឈ្មោះអាជីវកម្ម *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={shopProfile.name}
+                    onChange={(e) =>
+                      setShopProfile((p) => ({ ...p, name: e.target.value }))
+                    }
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 text-sm font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-stone-600 mb-1">
+                    ពាក្យស្លោក ឬការពិពណ៌នា
+                  </label>
+                  <input
+                    type="text"
+                    value={shopProfile.tagline}
+                    onChange={(e) =>
+                      setShopProfile((p) => ({ ...p, tagline: e.target.value }))
+                    }
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 text-sm"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-bold text-stone-600 mb-1">
+                    លេខទូរស័ព្ទទំនាក់ទំនងហាង *
+                  </label>
+                  <input
+                    type="tel"
+                    required
+                    value={shopProfile.phone}
+                    onChange={(e) =>
+                      setShopProfile((p) => ({ ...p, phone: e.target.value }))
+                    }
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-stone-600 mb-1">
+                    អាសយដ្ឋានហាង *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={shopProfile.address}
+                    onChange={(e) =>
+                      setShopProfile((p) => ({ ...p, address: e.target.value }))
+                    }
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 text-sm"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-stone-600 mb-1">
+                  Logo អាជីវកម្ម (ជ្រើសពីអាល់ប៊ុម)
+                </label>
+                <input
+                  ref={editShopLogoRef}
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={async (e) => {
+                    const f = e.target.files?.[0];
+                    if (!f) return;
+                    const dataUrl = await compressImageToDataUrl(f, 320, 0.8);
+                    setShopProfile((p) => ({ ...p, logo: dataUrl }));
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => editShopLogoRef.current?.click()}
+                  className="inline-flex items-center gap-3 p-3 rounded-2xl border-2 border-dashed border-stone-300 hover:border-[#FF5000] bg-stone-50 cursor-pointer"
+                >
+                  {shopProfile.logo ? (
+                    <img
+                      src={shopProfile.logo}
+                      alt="Logo"
+                      className="w-12 h-12 rounded-xl object-cover border border-stone-200"
+                    />
+                  ) : (
+                    <div className="w-12 h-12 rounded-xl bg-orange-100 text-[#FF5000] flex items-center justify-center">
+                      <ImagePlus className="w-5 h-5" />
+                    </div>
+                  )}
+                  <span className="text-xs font-bold text-stone-700">
+                    ចុចជ្រើសរូប Logo ពីអាល់ប៊ុមរបស់អ្នក
+                  </span>
+                </button>
+              </div>
+
+              <div className="pt-4 border-t border-stone-200 space-y-3">
+                <h3 className="text-sm font-extrabold text-stone-900 flex items-center gap-1.5">
+                  <Landmark className="w-4 h-4 text-[#FF5000]" />
+                  QR Code ធនាគារ (ABA / KHQR) របស់អ្នក (សម្រាប់ភ្ជាប់ក្នុងវិក្កយបត្រ)
+                </h3>
+                <div className="flex flex-wrap items-center gap-3">
+                  <input
+                    ref={qrFileInputRef}
+                    type="file"
+                    accept="image/*"
+                    onChange={async (e) => {
+                      const f = e.target.files?.[0];
+                      if (!f) return;
+                      const dataUrl = await compressImageToDataUrl(f, 520, 0.85);
+                      setBankAccount((prev) => ({ ...prev, qrImage: dataUrl }));
+                    }}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => qrFileInputRef.current?.click()}
+                    className="flex-1 min-w-[240px] p-3 rounded-2xl border-2 border-dashed border-amber-300 hover:border-[#FF5000] bg-amber-50/50 flex items-center gap-3 text-left cursor-pointer"
+                  >
+                    {bankAccount.qrImage ? (
+                      <img
+                        src={bankAccount.qrImage}
+                        alt="KHQR"
+                        className="w-16 h-16 object-contain rounded-xl bg-white border border-stone-200 shrink-0"
+                      />
+                    ) : (
+                      <div className="w-14 h-14 rounded-xl bg-white border border-amber-200 flex items-center justify-center text-amber-600 shrink-0">
+                        <QrCode className="w-7 h-7" />
+                      </div>
+                    )}
+                    <div>
+                      <div className="text-xs font-extrabold text-[#FF5000]">
+                        {bankAccount.qrImage
+                          ? 'ប្តូររូប QR Code (ABA / KHQR)'
+                          : 'ចុចជ្រើសរូប QR Code ពីអាល់ប៊ុម'}
+                      </div>
+                      <div className="text-[11px] text-stone-500 mt-0.5">
+                        បង្ហាញ QR Code នេះដោយស្វ័យប្រវត្តិពេលផ្ញើវិក្កយបត្រទៅអតិថិជន
+                      </div>
+                    </div>
+                  </button>
+                  {bankAccount.qrImage && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setBankAccount((p) => ({ ...p, qrImage: '' }))
+                      }
+                      className="px-3 py-2 rounded-xl text-xs font-bold text-rose-600 hover:bg-rose-50 cursor-pointer"
+                    >
+                      លុប QR
+                    </button>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <input
+                    type="text"
+                    value={bankAccount.bankName}
+                    onChange={(e) =>
+                      setBankAccount((p) => ({ ...p, bankName: e.target.value }))
+                    }
+                    placeholder="ABA Bank"
+                    className="px-3 py-2 rounded-xl border border-stone-300 text-sm"
+                  />
+                  <input
+                    type="text"
+                    value={bankAccount.accountName}
+                    onChange={(e) =>
+                      setBankAccount((p) => ({
+                        ...p,
+                        accountName: e.target.value,
+                      }))
+                    }
+                    placeholder="ឈ្មោះម្ចាស់គណនី (មិនបង្ខំ)"
+                    className="px-3 py-2 rounded-xl border border-stone-300 text-sm"
+                  />
+                  <input
+                    type="text"
+                    value={bankAccount.accountNumber}
+                    onChange={(e) =>
+                      setBankAccount((p) => ({
+                        ...p,
+                        accountNumber: e.target.value,
+                      }))
+                    }
+                    placeholder="លេខគណនី (មិនបង្ខំ)"
+                    className="px-3 py-2 rounded-xl border border-stone-300 text-sm font-mono font-bold"
+                  />
+                </div>
+              </div>
+
+              <div className="flex justify-end">
+                <button
+                  type="submit"
+                  disabled={savingShop}
+                  className="px-6 py-2.5 rounded-xl bg-[#FF5000] hover:bg-[#EA580C] text-white text-sm font-extrabold shadow cursor-pointer"
+                >
+                  {savingShop ? 'កំពុងអ៊ីនគ្រីប & រក្សាទុក...' : 'រក្សាទុកព័ត៌មានអាជីវកម្ម'}
+                </button>
+              </div>
+            </form>
+          </section>
+        )}
+      </main>
+
+      {/* Send Invoice + Bank Account Modal */}
+      {sendModalOpen && selectedOrder && (
+        <div className="no-print fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-3xl max-w-xl w-full shadow-2xl border border-stone-200 overflow-hidden my-6">
+            <div className="px-6 py-4 bg-gradient-to-r from-[#FF5000] to-[#EA580C] text-white flex items-center justify-between">
+              <div>
+                <h2 className="text-base sm:text-lg font-extrabold flex items-center gap-2">
+                  <Landmark className="w-5 h-5" />
+                  ផ្ញើវិក្កយបត្រ & កុងធនាគារទៅអតិថិជន
+                </h2>
+                <p className="text-xs text-orange-100">
+                  វិក្កយបត្រ {selectedOrder.invoiceNumber} · សរុប{' '}
+                  {formatUSD(selectedOrder.grandTotal)} ({formatKHR(selectedOrder.grandTotal)})
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSendModalOpen(false)}
+                className="w-8 h-8 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form
+              onSubmit={handleSendInvoiceToCustomer}
+              className="p-5 sm:p-6 space-y-4 max-h-[80vh] overflow-y-auto"
+            >
+              <div className="rounded-2xl bg-stone-50 p-3.5 border border-stone-200 text-xs flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span className="text-stone-500">ផ្ញើជូនអតិថិជន: </span>
+                  <strong className="text-stone-900 text-sm">
+                    {selectedOrder.customer?.name}
+                  </strong>
+                  <span className="text-stone-500 ml-2">
+                    ({selectedOrder.customer?.phone})
+                  </span>
+                </div>
+                <span className="font-extrabold text-[#FF5000] text-sm">
+                  {formatUSD(selectedOrder.grandTotal)}
+                </span>
+              </div>
+
+              <div className="space-y-3">
+                <div>
+                  <label className="block text-xs font-bold text-stone-600 mb-1">
+                    ជ្រើសរើសធនាគារ (Bank)
+                  </label>
+                  <div className="flex flex-wrap gap-1.5 mb-2">
+                    {[
+                      'ABA Bank',
+                      'ACLEDA Bank',
+                      'Wing Bank',
+                      'Canadia Bank',
+                      'Prince Bank',
+                    ].map((b) => (
+                      <button
+                        key={b}
+                        type="button"
+                        onClick={() =>
+                          setBankAccount((prev) => ({ ...prev, bankName: b }))
+                        }
+                        className={`px-3 py-1 rounded-xl text-xs font-bold border cursor-pointer ${
+                          bankAccount.bankName === b
+                            ? 'bg-stone-900 text-amber-300 border-stone-900'
+                            : 'bg-white text-stone-700 border-stone-200 hover:border-orange-300'
+                        }`}
+                      >
+                        {b}
+                      </button>
+                    ))}
+                  </div>
+                  <input
+                    type="text"
+                    required
+                    value={bankAccount.bankName}
+                    onChange={(e) =>
+                      setBankAccount((prev) => ({
+                        ...prev,
+                        bankName: e.target.value,
+                      }))
+                    }
+                    className="w-full px-3.5 py-2 rounded-xl border border-stone-300 text-sm"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-stone-600 mb-1">
+                      ឈ្មោះម្ចាស់គណនី (មិនបង្ខំបើមាន QR)
+                    </label>
+                    <input
+                      type="text"
+                      value={bankAccount.accountName}
+                      onChange={(e) =>
+                        setBankAccount((prev) => ({
+                          ...prev,
+                          accountName: e.target.value,
+                        }))
+                      }
+                      className="w-full px-3.5 py-2 rounded-xl border border-stone-300 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-stone-600 mb-1">
+                      លេខគណនីធនាគារ (មិនបង្ខំបើមាន QR)
+                    </label>
+                    <input
+                      type="text"
+                      value={bankAccount.accountNumber}
+                      onChange={(e) =>
+                        setBankAccount((prev) => ({
+                          ...prev,
+                          accountNumber: e.target.value,
+                        }))
+                      }
+                      className="w-full px-3.5 py-2 rounded-xl border border-stone-300 text-sm font-mono font-bold"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-stone-600 mb-1">
+                    រូបភាព KHQR / QR Code (ជ្រើសពីអាល់ប៊ុម)
+                  </label>
+                  <input
+                    ref={qrFileInputRef}
+                    type="file"
+                    accept="image/*"
+                    onChange={async (e) => {
+                      const f = e.target.files?.[0];
+                      if (!f) return;
+                      setUploadingQr(true);
+                      try {
+                        const dataUrl = await compressImageToDataUrl(f, 520, 0.85);
+                        setBankAccount((prev) => ({ ...prev, qrImage: dataUrl }));
+                      } finally {
+                        setUploadingQr(false);
+                        if (qrFileInputRef.current) qrFileInputRef.current.value = '';
+                      }
+                    }}
+                    className="hidden"
+                  />
+                  <div className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => qrFileInputRef.current?.click()}
+                      disabled={uploadingQr}
+                      className="flex-1 p-3 rounded-2xl border-2 border-dashed border-amber-300 hover:border-[#FF5000] bg-amber-50/50 flex items-center gap-3 text-left cursor-pointer"
+                    >
+                      {bankAccount.qrImage ? (
+                        <img
+                          src={bankAccount.qrImage}
+                          alt="KHQR Preview"
+                          className="w-14 h-14 object-contain rounded-xl bg-white border border-stone-200 shrink-0"
+                        />
+                      ) : (
+                        <div className="w-14 h-14 rounded-xl bg-white border border-amber-200 flex items-center justify-center text-amber-600 shrink-0">
+                          <QrCode className="w-7 h-7" />
+                        </div>
+                      )}
+                      <div>
+                        <div className="text-xs font-extrabold text-[#FF5000]">
+                          {uploadingQr
+                            ? 'កំពុងបញ្ចូល QR...'
+                            : bankAccount.qrImage
+                              ? 'ប្តូររូបភាព QR Code ពីអាល់ប៊ុម'
+                              : 'ចុចជ្រើសរូប KHQR ពីអាល់ប៊ុម'}
+                        </div>
+                        <div className="text-[11px] text-stone-500 mt-0.5">
+                          អ៊ីនគ្រីបសុវត្ថិភាពសម្រាប់តែអតិថិជននេះប៉ុណ្ណោះ
+                        </div>
+                      </div>
+                    </button>
+                    {bankAccount.qrImage && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setBankAccount((prev) => ({ ...prev, qrImage: '' }))
+                        }
+                        className="px-2.5 py-2 rounded-xl text-xs font-bold text-rose-600 hover:bg-rose-50 cursor-pointer"
+                      >
+                        លុប QR
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-stone-600 mb-1">
+                    សារណែនាំសម្រាប់ការបាញ់ប្រាក់
+                  </label>
+                  <input
+                    type="text"
+                    value={bankAccount.note}
+                    onChange={(e) =>
+                      setBankAccount((prev) => ({ ...prev, note: e.target.value }))
+                    }
+                    className="w-full px-3.5 py-2 rounded-xl border border-stone-300 text-xs"
+                  />
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={sendingInvoice}
+                className="w-full py-3 rounded-2xl bg-gradient-to-r from-[#FF5000] to-[#EA580C] text-white font-extrabold text-sm shadow-md hover:opacity-95 cursor-pointer flex items-center justify-center gap-2"
+              >
+                <Send className="w-4 h-4" />
+                {sendingInvoice
+                  ? 'កំពុងអ៊ីនគ្រីប & ផ្ញើទៅអតិថិជន...'
+                  : 'ផ្ញើវិក្កយបត្រ & កុងធនាគារទៅអតិថិជនឥឡូវនេះ'}
+              </button>
+
+              {sendSuccessOrder && (
+                <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-4 space-y-2.5">
+                  <div className="text-xs font-extrabold text-emerald-800 flex items-center gap-1.5">
+                    <CheckCircle2 className="w-4 h-4" />
+                    បានផ្ញើវិក្កយបត្រ {sendSuccessOrder.invoiceNumber} ទៅអតិថិជនរួចរាល់!
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleCopyShareMessage(sendSuccessOrder)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white hover:bg-stone-50 border border-emerald-300 text-emerald-900 text-xs font-bold cursor-pointer"
+                    >
+                      {copiedShareText ? (
+                        <>
+                          <Check className="w-3.5 h-3.5" /> បានចម្លងសារ & លីង!
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3.5 h-3.5" /> ចម្លងសារ + លេខកុង + លីង
+                        </>
+                      )}
+                    </button>
+                    <a
+                      href={`https://t.me/share/url?url=${encodeURIComponent(
+                        buildOrderShareLink(sendSuccessOrder)
+                      )}&text=${encodeURIComponent(
+                        buildInvoiceShareText(
+                          sendSuccessOrder,
+                          sendSuccessOrder.bankInfo,
+                          ''
+                        )
+                      )}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold"
+                    >
+                      <Send className="w-3.5 h-3.5" /> ផ្ញើតាម Telegram
+                    </a>
+                  </div>
+                </div>
+              )}
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
