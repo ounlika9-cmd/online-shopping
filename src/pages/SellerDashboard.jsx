@@ -151,7 +151,9 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
   const [newProdCategory, setNewProdCategory] = useState('khmer_craft');
   const [newProdPrice, setNewProdPrice] = useState('');
   const [priceCurrency, setPriceCurrency] = useState('USD'); // 'USD' | 'KHR'
-  const [newProdStock, setNewProdStock] = useState('30');
+  const [newProdStock, setNewProdStock] = useState('1');
+  const [stockUnit, setStockUnit] = useState('case'); // 'case' | 'dozen' | 'piece'
+  const [unitsPerPack, setUnitsPerPack] = useState('24');
   const [newProdImage, setNewProdImage] = useState('');
   const [uploadingImage, setUploadingImage] = useState(false);
   const [uploadError, setUploadError] = useState('');
@@ -693,6 +695,11 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
         priceCurrency === 'KHR'
           ? Number((rawVal / EXCHANGE_RATE).toFixed(4))
           : Number(rawVal.toFixed(2));
+      const rawQty = Math.max(0, Number(newProdStock) || 0);
+      const packSize =
+        stockUnit === 'piece' ? 1 : Math.max(1, Number(unitsPerPack) || 1);
+      const totalRetailStock = rawQty * packSize;
+
       const productBody = {
         title: newProdTitle.trim(),
         subtitle: newProdSubtitle.trim(),
@@ -701,7 +708,9 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
         originalPrice: priceNum,
         soldCount: 0,
         rating: 5.0,
-        stock: Math.max(0, Number(newProdStock) || 0),
+        stock: totalRetailStock,
+        stockUnit,
+        unitsPerPack: packSize,
         shopName: shopProfile.name,
         badge: 'ស្តុកហាង',
         variants: ['ស្តង់ដារ'],
@@ -745,6 +754,8 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
       soldCount: prod.soldCount,
       rating: prod.rating,
       stock: prod.stock,
+      stockUnit: prod.stockUnit || 'piece',
+      unitsPerPack: prod.unitsPerPack || 1,
       shopName: shopProfile.name,
       badge: prod.badge,
       variants: prod.variants,
@@ -1988,17 +1999,72 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-stone-600 mb-1">
-                    ចំនួនស្តុក
+                    ចំនួនស្តុកចូល *
                   </label>
-                  <input
-                    type="number"
-                    min="0"
-                    value={newProdStock}
-                    onChange={(e) => setNewProdStock(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm focus:outline-none focus:border-[#FF5000]"
-                  />
+                  <div className="flex items-center rounded-xl border border-stone-300 bg-white overflow-hidden focus-within:border-[#FF5000]">
+                    <input
+                      type="number"
+                      min="0"
+                      value={newProdStock}
+                      onChange={(e) => setNewProdStock(e.target.value)}
+                      className="flex-1 min-w-0 px-3 py-2 text-sm focus:outline-none"
+                    />
+                    <select
+                      value={stockUnit}
+                      onChange={(e) => {
+                        const next = e.target.value;
+                        setStockUnit(next);
+                        if (next === 'dozen') {
+                          setUnitsPerPack('12');
+                        } else if (next === 'case' && unitsPerPack === '12') {
+                          setUnitsPerPack('24');
+                        }
+                      }}
+                      className="bg-stone-50 border-l border-stone-200 px-2 py-2 text-xs font-extrabold text-stone-800 focus:outline-none cursor-pointer shrink-0"
+                    >
+                      <option value="case">កេស</option>
+                      <option value="dozen">ឡូ</option>
+                      <option value="piece">រាយ</option>
+                    </select>
+                  </div>
                 </div>
               </div>
+
+              {stockUnit !== 'piece' && (
+                <div>
+                  <label className="block text-xs font-bold text-stone-600 mb-1">
+                    ចំនួនក្នុង ១ {stockUnit === 'case' ? 'កេស' : 'ឡូ'} (រាយ) *
+                  </label>
+                  <div className="flex items-center rounded-xl border border-stone-300 bg-white overflow-hidden focus-within:border-[#FF5000]">
+                    <input
+                      type="number"
+                      min="1"
+                      required
+                      value={unitsPerPack}
+                      onChange={(e) => setUnitsPerPack(e.target.value)}
+                      placeholder="24"
+                      className="flex-1 min-w-0 px-3 py-2 text-sm focus:outline-none"
+                    />
+                    <select
+                      value=""
+                      onChange={(e) => {
+                        if (e.target.value) setUnitsPerPack(e.target.value);
+                      }}
+                      className="bg-stone-50 border-l border-stone-200 px-2 py-2 text-xs font-bold text-stone-700 focus:outline-none cursor-pointer shrink-0"
+                    >
+                      <option value="">ជ្រើសស្រាប់</option>
+                      {[6, 10, 12, 20, 24, 30, 48, 50, 100].map((n) => (
+                        <option key={n} value={String(n)}>
+                          {n} / {stockUnit === 'case' ? 'កេស' : 'ឡូ'}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="text-[11px] text-emerald-700 mt-1 font-bold">
+                    {Number(newProdStock || 0)} {stockUnit === 'case' ? 'កេស' : 'ឡូ'} × {Number(unitsPerPack || 1)} = សរុប {(Number(newProdStock || 0) * Math.max(1, Number(unitsPerPack || 1)))} រាយ (ពេលលក់រាយ នឹងកាត់ចេញពី{stockUnit === 'case' ? 'កេស' : 'ឡូ'}អូតូ)
+                  </div>
+                </div>
+              )}
 
               <div>
                 <label className="block text-xs font-bold text-stone-600 mb-1">
@@ -2127,10 +2193,35 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                             </span>
                             <span>· លក់បាន: {prod.soldCount || 0}</span>
                           </div>
+                          {prod.stockUnit && prod.stockUnit !== 'piece' && (prod.unitsPerPack || 1) > 1 && (
+                            <div className="text-[11px] font-bold text-emerald-700 mt-0.5">
+                              {(() => {
+                                const packSize = prod.unitsPerPack || 1;
+                                const unitLabel = prod.stockUnit === 'case' ? 'កេស' : 'ឡូ';
+                                const fullPacks = Math.floor((prod.stock || 0) / packSize);
+                                const loose = (prod.stock || 0) % packSize;
+                                return `សល់ ${fullPacks} ${unitLabel}${loose > 0 ? ` + ${loose} រាយ` : ''} (១ ${unitLabel} = ${packSize})`;
+                              })()}
+                            </div>
+                          )}
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-2 shrink-0">
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        {prod.stockUnit && prod.stockUnit !== 'piece' && (prod.unitsPerPack || 1) > 1 && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateEncryptedProduct(prod, {
+                                stock: (prod.stock || 0) + (prod.unitsPerPack || 1),
+                              })
+                            }
+                            className="px-2.5 py-1.5 rounded-xl bg-orange-50 hover:bg-orange-100 text-[#FF5000] border border-orange-200 text-[11px] font-extrabold cursor-pointer"
+                            title={`ថែម ១ ${prod.stockUnit === 'case' ? 'កេស' : 'ឡូ'}`}
+                          >
+                            +១ {prod.stockUnit === 'case' ? 'កេស' : 'ឡូ'}
+                          </button>
+                        )}
                         <div className="inline-flex items-center rounded-xl border border-stone-200 bg-stone-50">
                           <button
                             type="button"
@@ -2144,7 +2235,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                             <Minus className="w-3.5 h-3.5" />
                           </button>
                           <span className="px-2 text-xs font-extrabold text-stone-800">
-                            ស្តុក {prod.stock}
+                            សរុប {prod.stock} រាយ
                           </span>
                           <button
                             type="button"

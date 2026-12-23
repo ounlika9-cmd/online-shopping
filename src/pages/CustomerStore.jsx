@@ -566,6 +566,8 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
           soldCount: (prod.soldCount || 0) + qty,
           rating: prod.rating,
           stock: Math.max(0, (prod.stock || 0) - qty),
+          stockUnit: prod.stockUnit || 'piece',
+          unitsPerPack: prod.unitsPerPack || 1,
           shopName: prod.shopName,
           badge: prod.badge,
           variants: prod.variants,
