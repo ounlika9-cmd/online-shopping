@@ -32,6 +32,7 @@ import { KhmerLogo } from '../components/KhmerLogo';
 import { InvoiceView } from '../components/InvoiceView';
 import {
   CAMBODIA_PROVINCES,
+  DEFAULT_DELIVERY_CONFIG,
   EXCHANGE_RATE,
   ORDER_STATUS_META,
   PAYMENT_STATUS_META,
@@ -508,16 +509,37 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
     [cart]
   );
 
+  const activeDeliveryMethods = useMemo(() => {
+    const customMethods = shopProfile?.deliveryConfig?.methods;
+    if (Array.isArray(customMethods) && customMethods.length > 0) {
+      const enabled = customMethods.filter((m) => m.enabled !== false);
+      if (enabled.length > 0) return enabled;
+    }
+    return deliveryMethods.length > 0
+      ? deliveryMethods
+      : DEFAULT_DELIVERY_CONFIG.methods;
+  }, [shopProfile?.deliveryConfig, deliveryMethods]);
+
+  const freeShippingMin = useMemo(() => {
+    const val = shopProfile?.deliveryConfig?.freeShippingMin;
+    return val !== undefined && val !== null && !Number.isNaN(Number(val))
+      ? Math.max(0, Number(val))
+      : DEFAULT_DELIVERY_CONFIG.freeShippingMin;
+  }, [shopProfile?.deliveryConfig]);
+
   const selectedDelivery = useMemo(
     () =>
-      deliveryMethods.find((m) => m.id === deliveryMethodId) ||
-      deliveryMethods[0] || { id: 'phnom_penh_express', fee: 1.5, name: '' },
-    [deliveryMethods, deliveryMethodId]
+      activeDeliveryMethods.find((m) => m.id === deliveryMethodId) ||
+      activeDeliveryMethods[0] ||
+      DEFAULT_DELIVERY_CONFIG.methods[0],
+    [activeDeliveryMethods, deliveryMethodId]
   );
 
   const isFreeShipping =
-    selectedDelivery.id !== 'self_pickup' && cartSubtotal >= 35;
-  const deliveryFee = isFreeShipping ? 0 : selectedDelivery.fee || 0;
+    freeShippingMin > 0 &&
+    selectedDelivery.id !== 'self_pickup' &&
+    cartSubtotal >= freeShippingMin;
+  const deliveryFee = isFreeShipping ? 0 : Number(selectedDelivery.fee || 0);
   const grandTotal = Number((cartSubtotal + deliveryFee).toFixed(2));
 
   const openProductModal = (product) => {
@@ -908,7 +930,9 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
                   សេវាដឹកជញ្ជូន Grab · Nham24 · វីរៈប៊ុនថាំ · J&T
                 </h3>
                 <p className="text-xs text-stone-500 mt-1">
-                  ដឹកជញ្ជូនឥតគិតថ្លៃ ពេលកម្មង់ចាប់ពី $35 ឡើងទៅ!
+                  {freeShippingMin > 0
+                    ? `ដឹកជញ្ជូនឥតគិតថ្លៃ ពេលកម្មង់ចាប់ពី ${formatUSD(freeShippingMin)} ឡើងទៅ!`
+                    : 'សេវាដឹកជញ្ជូនរហ័សទាន់ចិត្ត ទូទាំង ២៥ ខេត្ត-ក្រុង!'}
                 </p>
               </div>
             </div>
@@ -1516,12 +1540,15 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
                   <Truck className="w-4 h-4 text-[#FF5000]" />
                   ២. ជម្រើសដឹកជញ្ជូន (Delivery)
                 </h3>
-                {deliveryMethods.map((method) => {
-                  const checked = deliveryMethodId === method.id;
+                {activeDeliveryMethods.map((method) => {
+                  const checked = selectedDelivery.id === method.id;
+                  const feeNum = Number(method.fee || 0);
                   const effectiveFee =
-                    method.id !== 'self_pickup' && cartSubtotal >= 35
+                    freeShippingMin > 0 &&
+                    method.id !== 'self_pickup' &&
+                    cartSubtotal >= freeShippingMin
                       ? 0
-                      : method.fee;
+                      : feeNum;
                   return (
                     <label
                       key={method.id}

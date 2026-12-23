@@ -160,3 +160,33 @@ export function playOrderBell() {
     return false;
   }
 }
+
+export const DEFAULT_DELIVERY_CONFIG = {
+  freeShippingMin: 35,
+  methods: [
+    {
+      id: 'phnom_penh_express',
+      name: 'ដឹកជញ្ជូនរហ័សក្នុងក្រុង (Grab / Nham24)',
+      carrier: 'Grab / Nham24 Express',
+      fee: 1.5,
+      estimatedTime: '១ - ២ ម៉ោង (ក្នុងក្រុងភ្នំពេញ)',
+      enabled: true,
+    },
+    {
+      id: 'province_courier',
+      name: 'ដឹកជញ្ជូនតាមខេត្ត (វីរៈប៊ុនថាំ / J&T)',
+      carrier: 'Virak Buntham / J&T Express',
+      fee: 2.5,
+      estimatedTime: '១ - ២ ថ្ងៃ (២៥ ខេត្ត-ក្រុង)',
+      enabled: true,
+    },
+    {
+      id: 'self_pickup',
+      name: 'មកទទួលដោយខ្លួនឯងនៅហាង',
+      carrier: 'ទទួលផ្ទាល់នៅទីតាំងហាង',
+      fee: 0,
+      estimatedTime: 'ត្រៀមរួចរាល់ក្នុង ៣០ នាទី',
+      enabled: true,
+    },
+  ],
+};

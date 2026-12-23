@@ -39,8 +39,10 @@ import {
 import { KhmerLogo } from '../components/KhmerLogo';
 import { InvoiceView } from '../components/InvoiceView';
 import {
+  DEFAULT_DELIVERY_CONFIG,
   EXCHANGE_RATE,
   ORDER_STATUS_META,
+  PAYMENT_STATUS_META,
   buildInvoiceShareText,
   formatKHR,
   formatKhmerDate,
@@ -115,6 +117,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
     address: '',
     logo: '',
     brands: [],
+    deliveryConfig: DEFAULT_DELIVERY_CONFIG,
   });
   const [bankAccount, setBankAccount] = useState({
     bankName: 'ABA Bank',
@@ -130,7 +133,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
   const [storageMode, setStorageMode] = useState('');
   const [unreadCount, setUnreadCount] = useState(0);
   const [selectedOrderId, setSelectedOrderId] = useState(null);
-  const [activeTab, setActiveTab] = useState('invoices'); // 'invoices' | 'products' | 'settings'
+  const [activeTab, setActiveTab] = useState('invoices'); // 'invoices' | 'products' | 'delivery' | 'settings'
 
   const [soundEnabled, setSoundEnabled] = useState(true);
   const soundEnabledRef = useRef(true);
@@ -143,9 +146,16 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
   const [orderSearch, setOrderSearch] = useState('');
   const [copiedShopLink, setCopiedShopLink] = useState(false);
 
-  // Driver / tracking edit
+  // Driver / tracking & delivery management state
   const [driverInput, setDriverInput] = useState('');
   const [savingDriver, setSavingDriver] = useState(false);
+  const [deliveryFilter, setDeliveryFilter] = useState('all');
+  const [deliverySearch, setDeliverySearch] = useState('');
+  const [driverDrafts, setDriverDrafts] = useState({});
+  const [savingDriverId, setSavingDriverId] = useState(null);
+  const [deliveryConfig, setDeliveryConfig] = useState(DEFAULT_DELIVERY_CONFIG);
+  const [savingDeliveryCfg, setSavingDeliveryCfg] = useState(false);
+  const [deliveryCfgSavedMsg, setDeliveryCfgSavedMsg] = useState('');
 
   // Add product form
   const [newProdTitle, setNewProdTitle] = useState('');
@@ -219,7 +229,16 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
 
     if (rawShop?.encryptedProfile) {
       const prof = await decryptJson(catalogKey, rawShop.encryptedProfile);
-      if (prof) setShopProfile(prof);
+      if (prof) {
+        setShopProfile({
+          ...prof,
+          brands: Array.isArray(prof.brands) ? prof.brands : [],
+          deliveryConfig: prof.deliveryConfig || DEFAULT_DELIVERY_CONFIG,
+        });
+        if (prof.deliveryConfig) {
+          setDeliveryConfig(prof.deliveryConfig);
+        }
+      }
     }
     if (rawShop?.encryptedBankAccount) {
       const bank = await decryptJson(sellerSecretKey, rawShop.encryptedBankAccount);
@@ -704,28 +723,76 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
     );
   }, [products, sellerBrandFilter]);
 
+  const saveShopProfilePatch = async (patch) => {
+    if (!session) return false;
+    const nextProfile = { ...shopProfile, ...patch };
+    const catalogKey = await importAesKeyB64Url(session.catalogKeyB64Url);
+    const encryptedProfile = await encryptJson(catalogKey, nextProfile);
+    const res = await fetch('/api/seller/shop', {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${session.sessionToken}`,
+      },
+      body: JSON.stringify({ encryptedProfile }),
+    });
+    if (res.ok) {
+      setShopProfile(nextProfile);
+      return true;
+    }
+    return false;
+  };
+
   const saveShopBrands = async (nextBrands) => {
     if (!session) return;
     setSavingBrands(true);
     try {
-      const nextProfile = { ...shopProfile, brands: nextBrands };
-      const catalogKey = await importAesKeyB64Url(session.catalogKeyB64Url);
-      const encryptedProfile = await encryptJson(catalogKey, nextProfile);
-      const res = await fetch('/api/seller/shop', {
-        method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${session.sessionToken}`,
-        },
-        body: JSON.stringify({ encryptedProfile }),
-      });
-      if (res.ok) {
-        setShopProfile(nextProfile);
-      }
+      await saveShopProfilePatch({ brands: nextBrands });
     } finally {
       setSavingBrands(false);
     }
   };
+
+  const handleSaveDeliveryConfig = async (e) => {
+    e.preventDefault();
+    if (!session) return;
+    setSavingDeliveryCfg(true);
+    setDeliveryCfgSavedMsg('');
+    try {
+      const normalized = {
+        freeShippingMin: Math.max(0, Number(deliveryConfig.freeShippingMin) || 0),
+        methods: (deliveryConfig.methods || []).map((m) => ({
+          ...m,
+          fee: Math.max(0, Number(m.fee) || 0),
+        })),
+      };
+      const ok = await saveShopProfilePatch({ deliveryConfig: normalized });
+      if (ok) {
+        setDeliveryConfig(normalized);
+        setDeliveryCfgSavedMsg('បានរក្សាទុកការកំណត់ដឹកជញ្ជូនរួចរាល់!');
+        setTimeout(() => setDeliveryCfgSavedMsg(''), 3000);
+      }
+    } finally {
+      setSavingDeliveryCfg(false);
+    }
+  };
+
+  const filteredDeliveryOrders = useMemo(() => {
+    return orders.filter((o) => {
+      if (o.status === 'cancelled') return false;
+      if (deliveryFilter !== 'all' && o.status !== deliveryFilter) return false;
+      if (deliverySearch.trim()) {
+        const q = deliverySearch.trim().toLowerCase();
+        const match =
+          o.invoiceNumber?.toLowerCase().includes(q) ||
+          o.customer?.name?.toLowerCase().includes(q) ||
+          o.customer?.phone?.toLowerCase().includes(q) ||
+          o.customer?.province?.toLowerCase().includes(q);
+        if (!match) return false;
+      }
+      return true;
+    });
+  }, [orders, deliveryFilter, deliverySearch]);
 
   const handleAddBrand = async () => {
     const clean = newBrandInput.trim();
@@ -1065,34 +1132,55 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
     }
   };
 
+  const saveOrderDriverInfo = async (order, nextDriverText) => {
+    if (!order || !session) return;
+    const orderKey = await importAesKeyB64Url(order.orderKeyB64Url);
+    const encryptedDeliveryUpdate = await encryptJson(orderKey, {
+      driverInfo: nextDriverText,
+    });
+    const res = await fetch(`/api/seller/orders/${order.id}`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${session.sessionToken}`,
+      },
+      body: JSON.stringify({ encryptedDeliveryUpdate }),
+    });
+    if (res.ok) {
+      setOrders((prev) =>
+        prev.map((o) =>
+          o.id === order.id
+            ? { ...o, delivery: { ...o.delivery, driverInfo: nextDriverText } }
+            : o
+        )
+      );
+    }
+  };
+
   const handleSaveDriverInfo = async (e) => {
     e.preventDefault();
     if (!selectedOrder || !session) return;
     setSavingDriver(true);
     try {
-      const orderKey = await importAesKeyB64Url(selectedOrder.orderKeyB64Url);
-      const encryptedDeliveryUpdate = await encryptJson(orderKey, {
-        driverInfo: driverInput,
-      });
-      const res = await fetch(`/api/seller/orders/${selectedOrder.id}`, {
-        method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${session.sessionToken}`,
-        },
-        body: JSON.stringify({ encryptedDeliveryUpdate }),
-      });
-      if (res.ok) {
-        setOrders((prev) =>
-          prev.map((o) =>
-            o.id === selectedOrder.id
-              ? { ...o, delivery: { ...o.delivery, driverInfo: driverInput } }
-              : o
-          )
-        );
-      }
+      await saveOrderDriverInfo(selectedOrder, driverInput);
     } finally {
       setSavingDriver(false);
+    }
+  };
+
+  const handleSaveCardDriverInfo = async (order) => {
+    const nextText =
+      driverDrafts[order.id] !== undefined
+        ? driverDrafts[order.id]
+        : order.delivery?.driverInfo || '';
+    setSavingDriverId(order.id);
+    try {
+      await saveOrderDriverInfo(order, nextText);
+      if (selectedOrder?.id === order.id) {
+        setDriverInput(nextText);
+      }
+    } finally {
+      setSavingDriverId(null);
     }
   };
 
@@ -1523,76 +1611,46 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
       <div className="no-print h-1.5 w-full khmer-border-strip" />
 
       {/* Seller Top Header */}
-      <header className="no-print sticky top-0 z-30 bg-stone-900 text-white shadow-lg border-b border-stone-800">
-        <div className="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
+      <header className="no-print sticky top-0 z-30 bg-stone-900 text-white shadow-md border-b border-stone-800">
+        <div className="max-w-7xl mx-auto px-4 py-2.5 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
             <KhmerLogo
               title={shopProfile.name || session.slug}
-              subtitle={`E2EE Private Shop · ID: ${session.slug}`}
+              subtitle={`ID: ${session.slug}`}
               logoUrl={shopProfile.logo || ''}
             />
             <span
-              className={`hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold border ${
+              className={`hidden md:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-bold border ${
                 sseConnected
                   ? 'bg-emerald-950/70 text-emerald-300 border-emerald-700/60'
                   : 'bg-amber-950/70 text-amber-300 border-amber-700/60'
               }`}
             >
               <Radio className="w-3 h-3 animate-pulse" />
-              {sseConnected ? 'ភ្ជាប់ផ្ទាល់ (Live)' : 'កំពុងភ្ជាប់...'}
+              Live
             </span>
           </div>
 
-          <div className="flex items-center gap-2 sm:gap-3">
-            <button
-              type="button"
-              onClick={() => {
-                const next = !soundEnabled;
-                setSoundEnabled(next);
-                if (next) playOrderBell();
-              }}
-              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border transition cursor-pointer ${
-                soundEnabled
-                  ? 'bg-stone-800 text-amber-300 border-amber-500/40 hover:bg-stone-700'
-                  : 'bg-stone-800 text-stone-400 border-stone-700'
-              }`}
-            >
-              {soundEnabled ? (
-                <Volume2 className="w-4 h-4" />
-              ) : (
-                <VolumeX className="w-4 h-4" />
-              )}
-              <span className="hidden md:inline">
-                {soundEnabled ? 'សំឡេង: បើក' : 'សំឡេង: បិទ'}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => playOrderBell()}
-              className="hidden sm:inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-200 text-xs font-semibold border border-stone-700 cursor-pointer"
-            >
-              🔔 សាកល្បងសំឡេង
-            </button>
-
-            {/* Ringing Notification Bell */}
+          <div className="flex items-center gap-2">
+            {/* Ringing Notification Bell + Sound Settings */}
             <div className="relative">
               <button
                 type="button"
                 onClick={() => setBellPopupOpen((v) => !v)}
-                className={`relative p-2.5 rounded-xl border transition cursor-pointer ${
+                className={`relative p-2 rounded-xl border transition cursor-pointer ${
                   unreadCount > 0
                     ? 'bg-[#FF5000] text-white border-orange-400 shadow-lg shadow-orange-600/30'
                     : 'bg-stone-800 text-stone-200 border-stone-700 hover:bg-stone-700'
                 }`}
+                title="ដំណឹងការកម្មង់ & សំឡេង"
               >
                 {unreadCount > 0 && (
                   <span className="absolute inset-0 rounded-xl bg-[#FF5000] animate-pulse-ring pointer-events-none" />
                 )}
                 {unreadCount > 0 ? (
-                  <BellRing className="w-5 h-5 animate-bell-ring relative z-10" />
+                  <BellRing className="w-4 h-4 animate-bell-ring relative z-10" />
                 ) : (
-                  <Bell className="w-5 h-5 relative z-10" />
+                  <Bell className="w-4 h-4 relative z-10" />
                 )}
                 {unreadCount > 0 && (
                   <span className="absolute -top-1.5 -right-1.5 min-w-5 h-5 px-1 rounded-full bg-amber-300 text-stone-950 text-[11px] font-extrabold flex items-center justify-center shadow z-20">
@@ -1605,18 +1663,36 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                 <div className="absolute right-0 mt-2 w-80 bg-white text-stone-900 rounded-2xl shadow-2xl border border-stone-200 overflow-hidden z-50">
                   <div className="px-4 py-3 bg-stone-50 border-b border-stone-200 flex items-center justify-between">
                     <span className="font-extrabold text-sm">
-                      ដំណឹងការកម្មង់ ({unreadCount} ថ្មី)
+                      ដំណឹង ({unreadCount} ថ្មី)
                     </span>
-                    {unreadCount > 0 && (
+                    <div className="flex items-center gap-2">
                       <button
                         type="button"
-                        onClick={handleMarkAllRead}
-                        className="text-xs font-bold text-[#FF5000] hover:underline flex items-center gap-1 cursor-pointer"
+                        onClick={() => {
+                          const next = !soundEnabled;
+                          setSoundEnabled(next);
+                          if (next) playOrderBell();
+                        }}
+                        className="text-[11px] font-bold px-2 py-1 rounded-lg border border-stone-200 bg-white text-stone-700 hover:border-orange-300 inline-flex items-center gap-1 cursor-pointer"
                       >
-                        <CheckCheck className="w-3.5 h-3.5" />
-                        អានទាំងអស់
+                        {soundEnabled ? (
+                          <Volume2 className="w-3.5 h-3.5 text-[#FF5000]" />
+                        ) : (
+                          <VolumeX className="w-3.5 h-3.5 text-stone-400" />
+                        )}
+                        {soundEnabled ? 'បើក' : 'បិទ'}
                       </button>
-                    )}
+                      {unreadCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={handleMarkAllRead}
+                          className="text-xs font-bold text-[#FF5000] hover:underline flex items-center gap-1 cursor-pointer"
+                        >
+                          <CheckCheck className="w-3.5 h-3.5" />
+                          អានអស់
+                        </button>
+                      )}
+                    </div>
                   </div>
                   <div className="max-h-72 overflow-y-auto divide-y divide-stone-100">
                     {orders.slice(0, 6).map((ord) => (
@@ -1724,168 +1800,176 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
         </div>
       )}
 
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 py-5 space-y-5">
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 py-4 space-y-4">
         {storageMode === 'ephemeral-tmp' && (
           <div className="no-print rounded-2xl bg-amber-50 border border-amber-300 px-4 py-3 text-xs text-amber-900 font-semibold">
-            ⚠️ សម្គាល់៖ នៅលើ Vercel មិនទាន់បានភ្ជាប់ Database (Upstash Redis) ទេ — សូមចូល Vercel Project → Storage / Marketplace → បន្ថែម <strong>Upstash Redis</strong> រួច Redeploy ដើម្បីរក្សាទុកទិន្នន័យហាង និងការកម្មង់ឱ្យបានជាប់លាប់ ២៤ ម៉ោង!
+            ⚠️ សម្គាល់៖ នៅលើ Vercel មិនទាន់បានភ្ជាប់ Database (Upstash Redis) ទេ — សូមចូល Vercel Project → Storage / Marketplace → បន្ថែម <strong>Upstash Redis</strong> រួច Redeploy!
           </div>
         )}
-        {/* Private Buyer Link Banner */}
-        <section className="no-print bg-white rounded-2xl p-4 border border-orange-200 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 text-xs">
-            <div className="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
-              <ShieldCheck className="w-5 h-5" />
+
+        {/* Compact Top Overview: Private Share Link + Quick Clickable KPI Pills */}
+        <section className="no-print grid grid-cols-1 lg:grid-cols-12 gap-3 items-stretch">
+          <div className="lg:col-span-5 bg-white rounded-2xl px-4 py-3 border border-orange-200/80 shadow-xs flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <div className="w-8 h-8 rounded-xl bg-orange-50 text-[#FF5000] flex items-center justify-center shrink-0">
+                <Link2 className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-[11px] font-bold text-stone-500">
+                  លីងហាងឯកជនសម្រាប់អតិថិជន
+                </div>
+                <div className="text-xs font-mono font-bold text-stone-800 truncate">
+                  {privateBuyerUrl}
+                </div>
+              </div>
             </div>
-            <div>
-              <div className="font-extrabold text-stone-900 text-sm">
-                លីងឯកជនសម្រាប់អតិថិជនរបស់ «{shopProfile.name}»
-              </div>
-              <div className="text-stone-500">
-                មានតែអតិថិជនដែលមានលីងនេះប៉ុណ្ណោះ ទើបអាចចូលមើល និងកម្មង់ទំនិញរបស់អ្នកបាន (ទិន្នន័យត្រូវបានអ៊ីនគ្រីប 100%)
-              </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={handleCopyShopLink}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-orange-50 hover:bg-orange-100 border border-orange-200 text-[#FF5000] text-xs font-extrabold cursor-pointer"
+              >
+                {copiedShopLink ? (
+                  <>
+                    <Check className="w-3.5 h-3.5" /> ចម្លងរួច
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-3.5 h-3.5" /> ចម្លង
+                  </>
+                )}
+              </button>
+              <a
+                href={`https://t.me/share/url?url=${encodeURIComponent(
+                  privateBuyerUrl
+                )}&text=${encodeURIComponent(
+                  `សូមស្វាគមន៍មកកាន់ ${shopProfile.name}! ចុចលីងខាងក្រោមដើម្បីកម្មង់ទំនិញ៖`
+                )}`}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold"
+                title="ផ្ញើទៅ Telegram"
+              >
+                <Send className="w-3.5 h-3.5" />
+              </a>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 bg-orange-50/80 border border-orange-200 rounded-xl px-3 py-2">
-            <Link2 className="w-4 h-4 text-[#FF5000] shrink-0" />
-            <code className="text-xs font-mono font-bold text-[#FF5000] max-w-[260px] truncate select-all">
-              {privateBuyerUrl}
-            </code>
+          <div className="lg:col-span-7 grid grid-cols-2 sm:grid-cols-4 gap-2.5">
             <button
               type="button"
-              onClick={handleCopyShopLink}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white hover:bg-orange-100 border border-orange-300 text-[#FF5000] text-xs font-extrabold cursor-pointer"
+              onClick={() => setActiveTab('invoices')}
+              className="bg-white hover:border-orange-300 rounded-2xl px-3.5 py-2.5 border border-stone-200 shadow-xs text-left transition cursor-pointer"
             >
-              {copiedShopLink ? (
-                <>
-                  <Check className="w-3.5 h-3.5" /> បានចម្លង!
-                </>
-              ) : (
-                <>
-                  <Copy className="w-3.5 h-3.5" /> ចម្លងលីង
-                </>
-              )}
+              <div className="text-[11px] font-bold text-stone-500 flex items-center justify-between">
+                <span>វិក្កយបត្រ</span>
+                <FileText className="w-3.5 h-3.5 text-[#FF5000]" />
+              </div>
+              <div className="text-lg font-extrabold text-stone-900 mt-0.5">
+                {orders.length}
+              </div>
             </button>
-            <a
-              href={`https://t.me/share/url?url=${encodeURIComponent(
-                privateBuyerUrl
-              )}&text=${encodeURIComponent(
-                `សូមស្វាគមន៍មកកាន់ ${shopProfile.name}! ចុចលីងខាងក្រោមដើម្បីកម្មង់ទំនិញ៖`
-              )}`}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold"
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('invoices')}
+              className={`rounded-2xl px-3.5 py-2.5 border shadow-xs text-left transition cursor-pointer ${
+                unreadCount > 0
+                  ? 'bg-orange-50 border-[#FF5000]'
+                  : 'bg-white border-stone-200 hover:border-orange-300'
+              }`}
             >
-              <Send className="w-3 h-3" /> Telegram
-            </a>
+              <div className="text-[11px] font-bold text-stone-500 flex items-center justify-between">
+                <span>កម្មង់ថ្មី</span>
+                <BellRing
+                  className={`w-3.5 h-3.5 ${
+                    unreadCount > 0
+                      ? 'text-[#FF5000] animate-bell-ring'
+                      : 'text-stone-400'
+                  }`}
+                />
+              </div>
+              <div className="text-lg font-extrabold text-[#FF5000] mt-0.5">
+                {unreadCount}
+              </div>
+            </button>
+
+            <div className="bg-white rounded-2xl px-3.5 py-2.5 border border-stone-200 shadow-xs">
+              <div className="text-[11px] font-bold text-stone-500 flex items-center justify-between">
+                <span>ចំណូល</span>
+                <DollarSign className="w-3.5 h-3.5 text-emerald-600" />
+              </div>
+              <div className="text-lg font-extrabold text-emerald-600 mt-0.5">
+                {formatUSD(totalRevenue)}
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('delivery')}
+              className="bg-white hover:border-blue-300 rounded-2xl px-3.5 py-2.5 border border-stone-200 shadow-xs text-left transition cursor-pointer"
+            >
+              <div className="text-[11px] font-bold text-stone-500 flex items-center justify-between">
+                <span>កំពុងដឹក</span>
+                <Truck className="w-3.5 h-3.5 text-blue-600" />
+              </div>
+              <div className="text-lg font-extrabold text-stone-900 mt-0.5">
+                {activeDeliveries}
+              </div>
+            </button>
           </div>
         </section>
 
-        {/* KPI Cards */}
-        <section className="no-print grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-          <div className="bg-white rounded-2xl p-4 border border-stone-200 shadow-xs">
-            <div className="flex items-center justify-between text-xs font-bold text-stone-500">
-              <span>វិក្កយបត្រសរុប</span>
-              <FileText className="w-4 h-4 text-[#FF5000]" />
-            </div>
-            <div className="text-2xl font-extrabold text-stone-900 mt-1">
-              {orders.length}
-            </div>
-            <div className="text-[11px] text-stone-400 mt-0.5">
-              អ៊ីនគ្រីបឯកជន 100%
-            </div>
-          </div>
-
-          <div
-            className={`rounded-2xl p-4 border shadow-xs ${
-              unreadCount > 0
-                ? 'bg-orange-50 border-[#FF5000]'
-                : 'bg-white border-stone-200'
-            }`}
-          >
-            <div className="flex items-center justify-between text-xs font-bold text-stone-600">
-              <span>ការកម្មង់ថ្មី (មិនទាន់អាន)</span>
-              <BellRing
-                className={`w-4 h-4 ${
-                  unreadCount > 0
-                    ? 'text-[#FF5000] animate-bell-ring'
-                    : 'text-stone-400'
-                }`}
-              />
-            </div>
-            <div className="text-2xl font-extrabold text-[#FF5000] mt-1">
-              {unreadCount}
-            </div>
-            <div className="text-[11px] text-stone-500 mt-0.5">
-              លោតកណ្តឹងភ្លាមពេលអតិថិជនទិញ
-            </div>
-          </div>
-
-          <div className="bg-white rounded-2xl p-4 border border-stone-200 shadow-xs">
-            <div className="flex items-center justify-between text-xs font-bold text-stone-500">
-              <span>ចំណូលសរុប</span>
-              <DollarSign className="w-4 h-4 text-emerald-600" />
-            </div>
-            <div className="text-2xl font-extrabold text-emerald-600 mt-1">
-              {formatUSD(totalRevenue)}
-            </div>
-            <div className="text-[11px] text-stone-400 mt-0.5">
-              ≈ {formatKHR(totalRevenue)}
-            </div>
-          </div>
-
-          <div className="bg-white rounded-2xl p-4 border border-stone-200 shadow-xs">
-            <div className="flex items-center justify-between text-xs font-bold text-stone-500">
-              <span>កំពុងដឹកជញ្ជូន / រៀបចំ</span>
-              <Truck className="w-4 h-4 text-blue-600" />
-            </div>
-            <div className="text-2xl font-extrabold text-stone-900 mt-1">
-              {activeDeliveries}
-            </div>
-            <div className="text-[11px] text-stone-400 mt-0.5">
-              ទំនិញកំពុងដំណើរការ
-            </div>
-          </div>
-        </section>
-
-        {/* Navigation Tabs */}
+        {/* Clean 4-Tab Workspace Navigation */}
         <section className="no-print flex flex-wrap items-center justify-between gap-3">
           <div className="inline-flex flex-wrap bg-white p-1 rounded-2xl border border-stone-200 shadow-xs gap-1">
             <button
               type="button"
               onClick={() => setActiveTab('invoices')}
-              className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-extrabold transition cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-extrabold transition cursor-pointer ${
                 activeTab === 'invoices'
                   ? 'bg-[#FF5000] text-white shadow'
                   : 'text-stone-600 hover:text-stone-900'
               }`}
             >
               <FileText className="w-4 h-4" />
-              <span>វិក្កយបត្រអូតូ & ការកម្មង់ ({orders.length})</span>
+              <span>វិក្កយបត្រ ({orders.length})</span>
             </button>
             <button
               type="button"
               onClick={() => setActiveTab('products')}
-              className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-extrabold transition cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-extrabold transition cursor-pointer ${
                 activeTab === 'products'
                   ? 'bg-[#FF5000] text-white shadow'
                   : 'text-stone-600 hover:text-stone-900'
               }`}
             >
               <Package className="w-4 h-4" />
-              <span>ស្តុកទំនិញរបស់ហាង ({products.length})</span>
+              <span>ស្តុកទំនិញ ({products.length})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('delivery')}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-extrabold transition cursor-pointer ${
+                activeTab === 'delivery'
+                  ? 'bg-[#FF5000] text-white shadow'
+                  : 'text-stone-600 hover:text-stone-900'
+              }`}
+            >
+              <Truck className="w-4 h-4" />
+              <span>គ្រប់គ្រងដឹកជញ្ជូន ({activeDeliveries})</span>
             </button>
             <button
               type="button"
               onClick={() => setActiveTab('settings')}
-              className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-extrabold transition cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-extrabold transition cursor-pointer ${
                 activeTab === 'settings'
                   ? 'bg-[#FF5000] text-white shadow'
                   : 'text-stone-600 hover:text-stone-900'
               }`}
             >
               <Settings className="w-4 h-4" />
-              <span>កំណត់ឈ្មោះអាជីវកម្ម & កុងធនាគារ</span>
+              <span>ហាង & ធនាគារ</span>
             </button>
           </div>
 
@@ -2677,7 +2761,336 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
           </section>
         )}
 
-        {/* Tab 3: Shop Settings & Private Bank Account */}
+        {/* Tab 3: Delivery Management */}
+        {activeTab === 'delivery' && (
+          <section className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+            {/* Left: Delivery Dispatch & Tracking Queue */}
+            <div className="lg:col-span-8 space-y-4">
+              <div className="bg-white rounded-2xl p-4 border border-stone-200 shadow-xs space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 font-extrabold text-stone-900 text-sm">
+                    <Truck className="w-4 h-4 text-[#FF5000]" />
+                    <span>តាមដាន & ចាត់ចែងការដឹកជញ្ជូន ({filteredDeliveryOrders.length})</span>
+                  </div>
+                  <div className="flex items-center bg-stone-50 rounded-xl border border-stone-200 px-3 py-1.5 w-full sm:w-64">
+                    <Search className="w-3.5 h-3.5 text-stone-400 mr-2 shrink-0" />
+                    <input
+                      type="text"
+                      value={deliverySearch}
+                      onChange={(e) => setDeliverySearch(e.target.value)}
+                      placeholder="ស្វែងរកអតិថិជន, ទូរស័ព្ទ, ខេត្ត..."
+                      className="w-full text-xs bg-transparent focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    { id: 'all', label: `ទាំងអស់ (${orders.filter((o) => o.status !== 'cancelled').length})` },
+                    { id: 'pending', label: `រង់ចាំ (${orders.filter((o) => o.status === 'pending').length})` },
+                    { id: 'preparing', label: `កំពុងរៀបចំ (${orders.filter((o) => o.status === 'preparing').length})` },
+                    { id: 'shipping', label: `កំពុងដឹក (${orders.filter((o) => o.status === 'shipping').length})` },
+                    { id: 'delivered', label: `ដឹករួច (${orders.filter((o) => o.status === 'delivered').length})` },
+                  ].map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setDeliveryFilter(f.id)}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-bold border cursor-pointer transition ${
+                        deliveryFilter === f.id
+                          ? 'bg-stone-900 text-amber-300 border-stone-900'
+                          : 'bg-stone-50 text-stone-600 border-stone-200 hover:border-orange-300'
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {filteredDeliveryOrders.length === 0 ? (
+                <div className="bg-white rounded-2xl p-10 text-center border border-stone-200 text-xs text-stone-500">
+                  <Truck className="w-10 h-10 mx-auto mb-2 text-stone-300" />
+                  មិនមានបញ្ជីដឹកជញ្ជូនក្នុងផ្នែកនេះទេ
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {filteredDeliveryOrders.map((ord) => {
+                    const meta = ORDER_STATUS_META[ord.status] || ORDER_STATUS_META.pending;
+                    const draftVal =
+                      driverDrafts[ord.id] !== undefined
+                        ? driverDrafts[ord.id]
+                        : ord.delivery?.driverInfo || '';
+                    return (
+                      <div
+                        key={ord.id}
+                        className="bg-white rounded-2xl p-4 border border-stone-200 shadow-xs space-y-3"
+                      >
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-mono font-extrabold text-sm text-[#FF5000]">
+                                {ord.invoiceNumber}
+                              </span>
+                              <span
+                                className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${meta.color}`}
+                              >
+                                <span className={`w-1.5 h-1.5 rounded-full ${meta.dot}`} />
+                                {meta.label}
+                              </span>
+                            </div>
+                            <div className="text-xs text-stone-700 font-bold mt-1">
+                              {ord.customer?.name} · <span className="text-[#FF5000]">{ord.customer?.phone}</span>
+                            </div>
+                          </div>
+
+                          <div className="text-right">
+                            <div className="text-xs font-extrabold text-stone-900">
+                              {ord.delivery?.methodName || 'ដឹកជញ្ជូន'}
+                            </div>
+                            <div className="text-[11px] text-stone-500 mt-0.5">
+                              ថ្លៃដឹក:{' '}
+                              <strong className="text-emerald-700">
+                                {Number(ord.deliveryFee || 0) === 0
+                                  ? 'ឥតគិតថ្លៃ'
+                                  : formatUSD(ord.deliveryFee)}
+                              </strong>{' '}
+                              · សរុប {formatUSD(ord.grandTotal)}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="rounded-xl bg-stone-50 px-3 py-2 border border-stone-200/70 text-xs text-stone-700 space-y-1">
+                          <div>
+                            <span className="font-bold text-stone-500">ទីតាំងដឹក: </span>
+                            [{ord.customer?.province}] {ord.customer?.address}
+                          </div>
+                          {ord.delivery?.note && (
+                            <div className="text-amber-800">
+                              <span className="font-bold">ចំណាំអតិថិជន: </span>
+                              {ord.delivery.note}
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Quick Delivery Status Buttons */}
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {[
+                            { id: 'pending', label: 'រង់ចាំ' },
+                            { id: 'preparing', label: 'កំពុងរៀបចំ' },
+                            { id: 'shipping', label: 'កំពុងដឹក' },
+                            { id: 'delivered', label: 'ដឹករួចរាល់ ✓' },
+                          ].map((st) => (
+                            <button
+                              key={st.id}
+                              type="button"
+                              onClick={() => handleStatusChange(ord.id, st.id)}
+                              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition ${
+                                ord.status === st.id
+                                  ? 'bg-[#FF5000] text-white border-[#FF5000]'
+                                  : 'bg-white text-stone-600 border-stone-200 hover:border-orange-300'
+                              }`}
+                            >
+                              {st.label}
+                            </button>
+                          ))}
+                        </div>
+
+                        {/* Driver / Tracking Input + View Invoice */}
+                        <div className="flex flex-col sm:flex-row gap-2 pt-2 border-t border-stone-100">
+                          <div className="flex-1 flex items-center gap-2 bg-stone-50 border border-stone-200 rounded-xl px-3 py-1.5">
+                            <Truck className="w-3.5 h-3.5 text-[#FF5000] shrink-0" />
+                            <input
+                              type="text"
+                              value={draftVal}
+                              onChange={(e) =>
+                                setDriverDrafts((prev) => ({
+                                  ...prev,
+                                  [ord.id]: e.target.value,
+                                }))
+                              }
+                              placeholder="ឈ្មោះអ្នកដឹក / លេខទូរស័ព្ទ / លេខតាមដាន (Tracking)..."
+                              className="w-full text-xs bg-transparent focus:outline-none"
+                            />
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <button
+                              type="button"
+                              disabled={savingDriverId === ord.id}
+                              onClick={() => handleSaveCardDriverInfo(ord)}
+                              className="px-3 py-1.5 rounded-xl bg-stone-900 hover:bg-[#FF5000] text-white text-xs font-bold cursor-pointer transition"
+                            >
+                              {savingDriverId === ord.id ? 'កំពុងរក្សា...' : 'រក្សាទុកអ្នកដឹក'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                handleSelectOrder(ord);
+                                setActiveTab('invoices');
+                              }}
+                              className="px-3 py-1.5 rounded-xl bg-orange-50 hover:bg-orange-100 text-[#FF5000] border border-orange-200 text-xs font-bold cursor-pointer"
+                            >
+                              វិក្កយបត្រ
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Right: Shop Delivery Settings (Rates & Carriers) */}
+            <form
+              onSubmit={handleSaveDeliveryConfig}
+              className="lg:col-span-4 bg-white rounded-2xl p-5 border border-stone-200 shadow-xs space-y-4"
+            >
+              <div className="border-b border-stone-100 pb-3">
+                <h3 className="font-extrabold text-stone-900 text-sm flex items-center gap-2">
+                  <Settings className="w-4 h-4 text-[#FF5000]" />
+                  កំណត់សេវា & ថ្លៃដឹកជញ្ជូនហាង
+                </h3>
+                <p className="text-[11px] text-stone-500 mt-0.5">
+                  តម្លៃដឹកទាំងនេះនឹងបង្ហាញលើផ្ទាំងទិញរបស់អតិថិជន
+                </p>
+              </div>
+
+              {deliveryCfgSavedMsg && (
+                <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold flex items-center gap-1.5">
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  <span>{deliveryCfgSavedMsg}</span>
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-bold text-stone-700 mb-1">
+                  ដឹកឥតគិតថ្លៃពេលទិញចាប់ពី ($)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.5"
+                  value={deliveryConfig.freeShippingMin ?? 35}
+                  onChange={(e) =>
+                    setDeliveryConfig((prev) => ({
+                      ...prev,
+                      freeShippingMin: e.target.value,
+                    }))
+                  }
+                  className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm font-bold focus:outline-none focus:border-[#FF5000]"
+                />
+                <p className="text-[10px] text-stone-400 mt-1">
+                  ដាក់លេខ 0 ប្រសិនបើមិនមានការដឹកឥតគិតថ្លៃ
+                </p>
+              </div>
+
+              <div className="space-y-3">
+                {(deliveryConfig.methods || []).map((m, idx) => (
+                  <div
+                    key={m.id}
+                    className={`p-3 rounded-xl border space-y-2 ${
+                      m.enabled !== false
+                        ? 'bg-stone-50/70 border-stone-200'
+                        : 'bg-stone-100/50 border-stone-200 opacity-65'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-extrabold text-stone-600">
+                        ជម្រើសទី {idx + 1}
+                      </span>
+                      <label className="inline-flex items-center gap-1.5 text-xs font-bold text-stone-700 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={m.enabled !== false}
+                          onChange={(e) => {
+                            const checked = e.target.checked;
+                            setDeliveryConfig((prev) => ({
+                              ...prev,
+                              methods: prev.methods.map((item) =>
+                                item.id === m.id ? { ...item, enabled: checked } : item
+                              ),
+                            }));
+                          }}
+                          className="accent-[#FF5000]"
+                        />
+                        <span>{m.enabled !== false ? 'បើកប្រើ' : 'បិទ'}</span>
+                      </label>
+                    </div>
+                    <input
+                      type="text"
+                      value={m.name}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setDeliveryConfig((prev) => ({
+                          ...prev,
+                          methods: prev.methods.map((item) =>
+                            item.id === m.id ? { ...item, name: val } : item
+                          ),
+                        }));
+                      }}
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-stone-300 bg-white text-xs font-bold"
+                    />
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <span className="text-[10px] font-bold text-stone-500">
+                          ថ្លៃដឹក ($)
+                        </span>
+                        <input
+                          type="number"
+                          min="0"
+                          step="0.25"
+                          value={m.fee}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setDeliveryConfig((prev) => ({
+                              ...prev,
+                              methods: prev.methods.map((item) =>
+                                item.id === m.id ? { ...item, fee: val } : item
+                              ),
+                            }));
+                          }}
+                          className="w-full px-2.5 py-1 rounded-lg border border-stone-300 bg-white text-xs font-bold"
+                        />
+                      </div>
+                      <div>
+                        <span className="text-[10px] font-bold text-stone-500">
+                          រយៈពេល
+                        </span>
+                        <input
+                          type="text"
+                          value={m.estimatedTime}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setDeliveryConfig((prev) => ({
+                              ...prev,
+                              methods: prev.methods.map((item) =>
+                                item.id === m.id
+                                  ? { ...item, estimatedTime: val }
+                                  : item
+                              ),
+                            }));
+                          }}
+                          className="w-full px-2.5 py-1 rounded-lg border border-stone-300 bg-white text-xs"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <button
+                type="submit"
+                disabled={savingDeliveryCfg}
+                className="w-full py-2.5 rounded-xl bg-[#FF5000] hover:bg-[#EA580C] text-white font-extrabold text-xs sm:text-sm cursor-pointer shadow"
+              >
+                {savingDeliveryCfg ? 'កំពុងរក្សាទុក...' : 'រក្សាទុកការកំណត់ដឹកជញ្ជូន'}
+              </button>
+            </form>
+          </section>
+        )}
+
+        {/* Tab 4: Shop Settings & Private Bank Account */}
         {activeTab === 'settings' && (
           <section className="max-w-3xl bg-white rounded-3xl p-6 border border-stone-200 shadow-xs">
             <form onSubmit={handleSaveShopSettings} className="space-y-5">
