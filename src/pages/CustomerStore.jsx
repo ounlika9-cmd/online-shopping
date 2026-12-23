@@ -68,17 +68,39 @@ function parseHashKeys() {
   };
 }
 
+function getBuyerStockStatus(stock) {
+  const qty = Number(stock || 0);
+  if (qty <= 0) {
+    return {
+      label: 'អស់ស្តុក',
+      cls: 'text-rose-700 bg-rose-50 border-rose-200',
+      dot: 'bg-rose-500',
+    };
+  }
+  if (qty <= 10) {
+    return {
+      label: 'ជិតអស់ស្តុក',
+      cls: 'text-amber-700 bg-amber-50 border-amber-200',
+      dot: 'bg-amber-500',
+    };
+  }
+  return {
+    label: 'មានស្តុក',
+    cls: 'text-emerald-700 bg-emerald-50 border-emerald-200',
+    dot: 'bg-emerald-500',
+  };
+}
+
 export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHome }) {
   const [hashKeys, setHashKeys] = useState(parseHashKeys);
   const [shopMeta, setShopMeta] = useState(null); // { id, slug, publicKeyJwk }
   const [shopProfile, setShopProfile] = useState(null);
   const [products, setProducts] = useState([]);
-  const [categories, setCategories] = useState([]);
   const [deliveryMethods, setDeliveryMethods] = useState([]);
   const [loading, setLoading] = useState(true);
   const [accessError, setAccessError] = useState('');
 
-  const [selectedCategory, setSelectedCategory] = useState('all');
+  const [selectedBrand, setSelectedBrand] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
 
   const cartStorageKey = `pkk_e2ee_cart_${shopSlug || 'default'}`;
@@ -218,7 +240,6 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
 
       const shopData = await shopRes.json();
       const metaData = await metaRes.json();
-      setCategories(metaData.categories || []);
       setDeliveryMethods(metaData.deliveryMethods || []);
       setShopMeta(shopData.shop);
 
@@ -394,19 +415,42 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
     };
   }, [shopMeta?.id, shopProfile?.name]);
 
+  const brandList = useMemo(() => {
+    const list = [];
+    const seen = new Set();
+    for (const b of shopProfile?.brands || []) {
+      const clean = String(b || '').trim();
+      if (clean && !seen.has(clean)) {
+        seen.add(clean);
+        list.push(clean);
+      }
+    }
+    for (const p of products) {
+      const clean = String(p.brand || '').trim();
+      if (clean && !seen.has(clean)) {
+        seen.add(clean);
+        list.push(clean);
+      }
+    }
+    return list;
+  }, [shopProfile?.brands, products]);
+
   const filteredProducts = useMemo(() => {
     return products.filter((p) => {
-      if (selectedCategory !== 'all' && p.category !== selectedCategory) return false;
+      if (selectedBrand !== 'all' && (p.brand || '').trim() !== selectedBrand) {
+        return false;
+      }
       if (searchQuery.trim()) {
         const q = searchQuery.trim().toLowerCase();
         const match =
           p.title.toLowerCase().includes(q) ||
-          (p.subtitle && p.subtitle.toLowerCase().includes(q));
+          (p.subtitle && p.subtitle.toLowerCase().includes(q)) ||
+          (p.brand && p.brand.toLowerCase().includes(q));
         if (!match) return false;
       }
       return true;
     });
-  }, [products, selectedCategory, searchQuery]);
+  }, [products, selectedBrand, searchQuery]);
 
   const cartCount = useMemo(
     () => cart.reduce((sum, item) => sum + item.quantity, 0),
@@ -561,6 +605,7 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
           title: prod.title,
           subtitle: prod.subtitle,
           category: prod.category,
+          brand: prod.brand || '',
           price: prod.price,
           originalPrice: prod.originalPrice,
           soldCount: (prod.soldCount || 0) + qty,
@@ -809,28 +854,40 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
           </div>
         </section>
 
-        {/* Category Filter */}
-        <section className="flex items-center gap-2 overflow-x-auto pb-1">
-          {categories.map((cat) => {
-            const Icon = ICON_MAP[cat.icon] || Sparkles;
-            const active = selectedCategory === cat.id;
-            return (
-              <button
-                key={cat.id}
-                type="button"
-                onClick={() => setSelectedCategory(cat.id)}
-                className={`inline-flex items-center gap-2 px-4 py-2 rounded-2xl text-xs sm:text-sm font-bold whitespace-nowrap transition cursor-pointer border ${
-                  active
-                    ? 'bg-[#FF5000] text-white border-[#FF5000] shadow-sm'
-                    : 'bg-white text-stone-700 border-stone-200 hover:border-orange-300'
-                }`}
-              >
-                <Icon className="w-4 h-4" />
-                <span>{cat.label}</span>
-              </button>
-            );
-          })}
-        </section>
+        {/* Seller Brand / List Filter */}
+        {brandList.length > 0 && (
+          <section className="flex items-center gap-2 overflow-x-auto pb-1">
+            <button
+              type="button"
+              onClick={() => setSelectedBrand('all')}
+              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-2xl text-xs sm:text-sm font-bold whitespace-nowrap transition cursor-pointer border ${
+                selectedBrand === 'all'
+                  ? 'bg-[#FF5000] text-white border-[#FF5000] shadow-sm'
+                  : 'bg-white text-stone-700 border-stone-200 hover:border-orange-300'
+              }`}
+            >
+              <Sparkles className="w-4 h-4" />
+              <span>ទាំងអស់</span>
+            </button>
+            {brandList.map((brand) => {
+              const active = selectedBrand === brand;
+              return (
+                <button
+                  key={brand}
+                  type="button"
+                  onClick={() => setSelectedBrand(brand)}
+                  className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-2xl text-xs sm:text-sm font-bold whitespace-nowrap transition cursor-pointer border ${
+                    active
+                      ? 'bg-[#FF5000] text-white border-[#FF5000] shadow-sm'
+                      : 'bg-white text-stone-700 border-stone-200 hover:border-orange-300'
+                  }`}
+                >
+                  <span>{brand}</span>
+                </button>
+              );
+            })}
+          </section>
+        )}
 
         {/* Products Grid */}
         <section>
@@ -860,7 +917,9 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
             </div>
           ) : (
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4">
-              {filteredProducts.map((product) => (
+              {filteredProducts.map((product) => {
+                const stockStatus = getBuyerStockStatus(product.stock);
+                return (
                 <div
                   key={product.id}
                   className="group bg-white rounded-2xl border border-stone-200/90 hover:border-orange-300 shadow-sm hover:shadow-lg transition-all overflow-hidden flex flex-col"
@@ -878,9 +937,14 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
                     ) : (
                       <Package className="w-12 h-12 text-stone-300" />
                     )}
+                    {product.brand && (
+                      <span className="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-black/60 backdrop-blur-xs text-white text-[10px] font-bold">
+                        {product.brand}
+                      </span>
+                    )}
                     {product.stock <= 0 && (
                       <span className="absolute inset-0 bg-black/50 text-white font-extrabold text-sm flex items-center justify-center">
-                        អស់ពីស្តុក
+                        អស់ស្តុក
                       </span>
                     )}
                   </div>
@@ -896,13 +960,18 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
                     </div>
 
                     <div className="mt-3">
-                      <div className="flex items-center gap-2 text-[11px] text-stone-500">
+                      <div className="flex items-center gap-1.5 text-[11px] text-stone-500">
                         <span className="inline-flex items-center gap-0.5 text-amber-500 font-bold">
                           <Star className="w-3 h-3 fill-amber-400" />
                           {product.rating || 5.0}
                         </span>
                         <span>·</span>
-                        <span>ស្តុក {product.stock}</span>
+                        <span
+                          className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-bold border ${stockStatus.cls}`}
+                        >
+                          <span className={`w-1.5 h-1.5 rounded-full ${stockStatus.dot}`} />
+                          {stockStatus.label}
+                        </span>
                       </div>
 
                       <div className="mt-1.5 flex items-baseline justify-between gap-1">
@@ -929,7 +998,8 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
                     </div>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </section>
@@ -998,8 +1068,20 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
                     <div className="text-2xl font-extrabold text-[#FF5000]">
                       {formatUSD(activeProduct.price)}
                     </div>
-                    <div className="text-xs font-bold text-stone-600">
-                      ≈ {formatKHR(activeProduct.price)} · ស្តុក {activeProduct.stock}
+                    <div className="text-xs font-bold text-stone-600 flex flex-wrap items-center gap-2 mt-1">
+                      <span>≈ {formatKHR(activeProduct.price)}</span>
+                      <span>·</span>
+                      {(() => {
+                        const s = getBuyerStockStatus(activeProduct.stock);
+                        return (
+                          <span
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold border ${s.cls}`}
+                          >
+                            <span className={`w-1.5 h-1.5 rounded-full ${s.dot}`} />
+                            {s.label}
+                          </span>
+                        );
+                      })()}
                     </div>
                   </div>
 

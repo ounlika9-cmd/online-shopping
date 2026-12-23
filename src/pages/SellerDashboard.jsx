@@ -114,6 +114,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
     phone: '',
     address: '',
     logo: '',
+    brands: [],
   });
   const [bankAccount, setBankAccount] = useState({
     bankName: 'ABA Bank',
@@ -150,6 +151,10 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
   const [newProdTitle, setNewProdTitle] = useState('');
   const [newProdSubtitle, setNewProdSubtitle] = useState('');
   const [newProdCategory, setNewProdCategory] = useState('khmer_craft');
+  const [newProdBrand, setNewProdBrand] = useState('');
+  const [sellerBrandFilter, setSellerBrandFilter] = useState('all');
+  const [newBrandInput, setNewBrandInput] = useState('');
+  const [savingBrands, setSavingBrands] = useState(false);
   const [newProdPrice, setNewProdPrice] = useState('');
   const [priceCurrency, setPriceCurrency] = useState('USD'); // 'USD' | 'KHR'
   const [newProdStock, setNewProdStock] = useState('1');
@@ -167,6 +172,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
     title: '',
     subtitle: '',
     category: 'cosmetics',
+    brand: '',
     price: '',
     currency: 'USD',
     stock: '0',
@@ -667,6 +673,75 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
     [orders]
   );
 
+  const allBrands = useMemo(() => {
+    const list = [];
+    const seen = new Set();
+    for (const b of shopProfile?.brands || []) {
+      const clean = String(b || '').trim();
+      if (clean && !seen.has(clean)) {
+        seen.add(clean);
+        list.push(clean);
+      }
+    }
+    for (const p of products) {
+      const clean = String(p.brand || '').trim();
+      if (clean && !seen.has(clean)) {
+        seen.add(clean);
+        list.push(clean);
+      }
+    }
+    return list;
+  }, [shopProfile?.brands, products]);
+
+  const filteredSellerProducts = useMemo(() => {
+    if (sellerBrandFilter === 'all') return products;
+    return products.filter(
+      (p) => (p.brand || '').trim() === sellerBrandFilter
+    );
+  }, [products, sellerBrandFilter]);
+
+  const saveShopBrands = async (nextBrands) => {
+    if (!session) return;
+    setSavingBrands(true);
+    try {
+      const nextProfile = { ...shopProfile, brands: nextBrands };
+      const catalogKey = await importAesKeyB64Url(session.catalogKeyB64Url);
+      const encryptedProfile = await encryptJson(catalogKey, nextProfile);
+      const res = await fetch('/api/seller/shop', {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.sessionToken}`,
+        },
+        body: JSON.stringify({ encryptedProfile }),
+      });
+      if (res.ok) {
+        setShopProfile(nextProfile);
+      }
+    } finally {
+      setSavingBrands(false);
+    }
+  };
+
+  const handleAddBrand = async () => {
+    const clean = newBrandInput.trim();
+    if (!clean) return;
+    const current = Array.isArray(shopProfile?.brands) ? shopProfile.brands : [];
+    if (!current.includes(clean)) {
+      await saveShopBrands([...current, clean]);
+    }
+    setNewBrandInput('');
+    setNewProdBrand(clean);
+    setSellerBrandFilter(clean);
+  };
+
+  const handleRemoveBrand = async (brandName) => {
+    const current = Array.isArray(shopProfile?.brands) ? shopProfile.brands : [];
+    const next = current.filter((b) => b !== brandName);
+    await saveShopBrands(next);
+    if (sellerBrandFilter === brandName) setSellerBrandFilter('all');
+  };
+
   const isLocalHost =
     window.location.hostname === 'localhost' ||
     window.location.hostname === '127.0.0.1';
@@ -720,10 +795,12 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
         stockUnit === 'piece' ? 1 : Math.max(1, Number(unitsPerPack) || 1);
       const totalRetailStock = rawQty * packSize;
 
+      const trimmedBrand = newProdBrand.trim();
       const productBody = {
         title: newProdTitle.trim(),
         subtitle: newProdSubtitle.trim(),
         category: newProdCategory,
+        brand: trimmedBrand,
         price: priceNum,
         originalPrice: priceNum,
         soldCount: 0,
@@ -752,6 +829,12 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
           { id: data.product.id, shopId: session.shopId, ...productBody },
           ...prev,
         ]);
+        if (
+          trimmedBrand &&
+          !(shopProfile?.brands || []).includes(trimmedBrand)
+        ) {
+          saveShopBrands([...(shopProfile?.brands || []), trimmedBrand]);
+        }
         setNewProdTitle('');
         setNewProdSubtitle('');
         setNewProdPrice('');
@@ -769,6 +852,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
       title: prod.title,
       subtitle: prod.subtitle,
       category: prod.category,
+      brand: prod.brand || '',
       price: prod.price,
       originalPrice: prod.originalPrice,
       soldCount: prod.soldCount,
@@ -811,6 +895,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
       title: prod.title || '',
       subtitle: prod.subtitle || '',
       category: prod.category || categories[0]?.id || 'cosmetics',
+      brand: prod.brand || '',
       price: prod.price != null ? String(Number(prod.price)) : '',
       currency: 'USD',
       stock: String(packQty),
@@ -854,12 +939,14 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
     const extra = unit === 'piece' ? 0 : Math.max(0, Math.round(Number(editProdForm.extraPieces) || 0));
     const totalStock = unit === 'piece' ? Math.round(rawQty) : Math.round(rawQty * perPack) + extra;
 
+    const trimmedEditBrand = (editProdForm.brand || '').trim();
     setSavingEditProduct(true);
     try {
       await updateEncryptedProduct(editingProduct, {
         title: editProdForm.title.trim(),
         subtitle: editProdForm.subtitle.trim(),
         category: editProdForm.category,
+        brand: trimmedEditBrand,
         price: priceUSD,
         originalPrice: priceUSD,
         stock: totalStock,
@@ -867,6 +954,12 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
         unitsPerPack: perPack,
         image: editProdForm.image,
       });
+      if (
+        trimmedEditBrand &&
+        !(shopProfile?.brands || []).includes(trimmedEditBrand)
+      ) {
+        saveShopBrands([...(shopProfile?.brands || []), trimmedEditBrand]);
+      }
       setEditingProduct(null);
     } finally {
       setSavingEditProduct(false);
@@ -2162,19 +2255,33 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
 
               <div>
                 <label className="block text-xs font-bold text-stone-600 mb-1">
-                  ប្រភេទទំនិញ
+                  ប្រេន / បញ្ជីទំនិញ (Brand)
                 </label>
-                <select
-                  value={newProdCategory}
-                  onChange={(e) => setNewProdCategory(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm bg-white focus:outline-none focus:border-[#FF5000]"
-                >
-                  {categories.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.label}
-                    </option>
-                  ))}
-                </select>
+                <div className="flex items-center rounded-xl border border-stone-300 bg-white overflow-hidden focus-within:border-[#FF5000]">
+                  <input
+                    type="text"
+                    value={newProdBrand}
+                    onChange={(e) => setNewProdBrand(e.target.value)}
+                    placeholder="ឧ. ប្រេន ក ឬ Miss Sunflower"
+                    className="flex-1 min-w-0 px-3 py-2 text-sm focus:outline-none"
+                  />
+                  {allBrands.length > 0 && (
+                    <select
+                      value=""
+                      onChange={(e) => {
+                        if (e.target.value) setNewProdBrand(e.target.value);
+                      }}
+                      className="bg-stone-50 border-l border-stone-200 px-2 py-2 text-xs font-bold text-stone-700 focus:outline-none cursor-pointer shrink-0"
+                    >
+                      <option value="">ជ្រើសប្រេន</option>
+                      {allBrands.map((b) => (
+                        <option key={b} value={b}>
+                          {b}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
               </div>
 
               <div>
@@ -2242,22 +2349,108 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
             </form>
 
             <div className="lg:col-span-8 bg-white rounded-2xl border border-stone-200 shadow-xs overflow-hidden">
-              <div className="px-5 py-3.5 border-b border-stone-200 bg-stone-50 flex items-center justify-between">
+              <div className="px-5 py-3.5 border-b border-stone-200 bg-stone-50 flex flex-wrap items-center justify-between gap-2">
                 <span className="font-extrabold text-sm text-stone-900">
-                  បញ្ជីស្តុកទំនិញរបស់ហាង ({products.length})
+                  បញ្ជីស្តុកទំនិញរបស់ហាង ({filteredSellerProducts.length})
                 </span>
                 <span className="text-xs text-stone-500">
                   អ៊ីនគ្រីបសុវត្ថិភាព · បង្ហាញតែលើលីងហាងរបស់អ្នក
                 </span>
               </div>
 
-              {products.length === 0 ? (
+              {/* Seller Brand / List Management & Filter Bar */}
+              <div className="px-5 py-3 border-b border-stone-100 bg-white space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-extrabold text-stone-700">
+                    បញ្ជីប្រេនទំនិញ (Brand List) — ចុចជ្រើសដើម្បីមើលតាមប្រេន:
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      value={newBrandInput}
+                      onChange={(e) => setNewBrandInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          handleAddBrand();
+                        }
+                      }}
+                      placeholder="បន្ថែមប្រេនថ្មី..."
+                      className="w-36 sm:w-44 px-2.5 py-1 rounded-xl border border-stone-300 text-xs focus:outline-none focus:border-[#FF5000]"
+                    />
+                    <button
+                      type="button"
+                      disabled={savingBrands || !newBrandInput.trim()}
+                      onClick={handleAddBrand}
+                      className="px-2.5 py-1 rounded-xl bg-stone-900 hover:bg-[#FF5000] text-white text-xs font-bold cursor-pointer disabled:opacity-40"
+                    >
+                      + បង្កើតប្រេន
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setSellerBrandFilter('all')}
+                    className={`px-3 py-1 rounded-xl text-xs font-bold whitespace-nowrap border cursor-pointer transition ${
+                      sellerBrandFilter === 'all'
+                        ? 'bg-[#FF5000] text-white border-[#FF5000]'
+                        : 'bg-stone-50 text-stone-700 border-stone-200 hover:border-orange-300'
+                    }`}
+                  >
+                    ទាំងអស់ ({products.length})
+                  </button>
+                  {allBrands.map((brand) => {
+                    const count = products.filter(
+                      (p) => (p.brand || '').trim() === brand
+                    ).length;
+                    const active = sellerBrandFilter === brand;
+                    return (
+                      <div
+                        key={brand}
+                        className={`inline-flex items-center rounded-xl text-xs font-bold whitespace-nowrap border transition ${
+                          active
+                            ? 'bg-[#FF5000] text-white border-[#FF5000]'
+                            : 'bg-stone-50 text-stone-700 border-stone-200 hover:border-orange-300'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setSellerBrandFilter(brand)}
+                          className="pl-3 pr-2 py-1 cursor-pointer"
+                        >
+                          {brand} ({count})
+                        </button>
+                        {(shopProfile?.brands || []).includes(brand) && (
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveBrand(brand)}
+                            title={`លុបប្រេន ${brand}`}
+                            className={`pr-2 py-1 cursor-pointer ${
+                              active
+                                ? 'text-orange-100 hover:text-white'
+                                : 'text-stone-400 hover:text-rose-600'
+                            }`}
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {filteredSellerProducts.length === 0 ? (
                 <div className="p-10 text-center text-xs text-stone-500">
-                  មិនទាន់មានទំនិញក្នុងស្តុកទេ — សូមបញ្ចូលទំនិញដំបូងរបស់អ្នកនៅខាងឆ្វេង!
+                  {products.length === 0
+                    ? 'មិនទាន់មានទំនិញក្នុងស្តុកទេ — សូមបញ្ចូលទំនិញដំបូងរបស់អ្នកនៅខាងឆ្វេង!'
+                    : `មិនទាន់មានទំនិញក្នុងប្រេន "${sellerBrandFilter}" ទេ`}
                 </div>
               ) : (
                 <div className="divide-y divide-stone-100">
-                  {products.map((prod) => (
+                  {filteredSellerProducts.map((prod) => (
                     <div
                       key={prod.id}
                       className="p-4 flex flex-wrap sm:flex-nowrap items-center justify-between gap-4 hover:bg-stone-50/60"
@@ -2275,8 +2468,15 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                           )}
                         </div>
                         <div className="min-w-0">
-                          <div className="font-bold text-sm text-stone-900 truncate">
-                            {prod.title}
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-bold text-sm text-stone-900 truncate">
+                              {prod.title}
+                            </span>
+                            {prod.brand && (
+                              <span className="px-2 py-0.5 rounded-full bg-orange-50 text-[#FF5000] border border-orange-200 text-[10px] font-bold">
+                                {prod.brand}
+                              </span>
+                            )}
                           </div>
                           <div className="text-xs text-stone-500 mt-0.5 flex flex-wrap items-center gap-2">
                             <span className="font-extrabold text-[#FF5000]">
@@ -3025,24 +3225,43 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
 
                 <div>
                   <label className="block text-xs font-bold text-stone-600 mb-1">
-                    ប្រភេទទំនិញ
+                    ប្រេន / បញ្ជីទំនិញ (Brand)
                   </label>
-                  <select
-                    value={editProdForm.category}
-                    onChange={(e) =>
-                      setEditProdForm((prev) => ({
-                        ...prev,
-                        category: e.target.value,
-                      }))
-                    }
-                    className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm bg-white focus:outline-none focus:border-[#FF5000]"
-                  >
-                    {categories.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.label}
-                      </option>
-                    ))}
-                  </select>
+                  <div className="flex items-center rounded-xl border border-stone-300 bg-white overflow-hidden focus-within:border-[#FF5000]">
+                    <input
+                      type="text"
+                      value={editProdForm.brand}
+                      onChange={(e) =>
+                        setEditProdForm((prev) => ({
+                          ...prev,
+                          brand: e.target.value,
+                        }))
+                      }
+                      placeholder="ឧ. ប្រេន ក"
+                      className="flex-1 min-w-0 px-3 py-2 text-sm focus:outline-none"
+                    />
+                    {allBrands.length > 0 && (
+                      <select
+                        value=""
+                        onChange={(e) => {
+                          if (e.target.value) {
+                            setEditProdForm((prev) => ({
+                              ...prev,
+                              brand: e.target.value,
+                            }));
+                          }
+                        }}
+                        className="bg-stone-50 border-l border-stone-200 px-2 py-2 text-xs font-bold text-stone-700 focus:outline-none cursor-pointer shrink-0"
+                      >
+                        <option value="">ជ្រើសប្រេន</option>
+                        {allBrands.map((b) => (
+                          <option key={b} value={b}>
+                            {b}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
                 </div>
               </div>
 
