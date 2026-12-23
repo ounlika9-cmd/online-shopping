@@ -125,6 +125,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
   const [orders, setOrders] = useState([]);
   const [categories, setCategories] = useState([]);
   const [publicOrigin, setPublicOrigin] = useState('');
+  const [storageMode, setStorageMode] = useState('');
   const [unreadCount, setUnreadCount] = useState(0);
   const [selectedOrderId, setSelectedOrderId] = useState(null);
   const [activeTab, setActiveTab] = useState('invoices'); // 'invoices' | 'products' | 'settings'
@@ -284,6 +285,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
 
       setCategories((metaData.categories || []).filter((c) => c.id !== 'all'));
       if (metaData.publicOrigin) setPublicOrigin(metaData.publicOrigin);
+      if (metaData.storageMode) setStorageMode(metaData.storageMode);
       setUnreadCount(ordData.unreadCount || 0);
       await decryptWorkspaceData(
         activeSession,
@@ -305,6 +307,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
         .then((d) => {
           setCategories((d.categories || []).filter((c) => c.id !== 'all'));
           if (d.publicOrigin) setPublicOrigin(d.publicOrigin);
+          if (d.storageMode) setStorageMode(d.storageMode);
         })
         .catch(() => {});
     }
@@ -312,13 +315,11 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
 
   const sessionRef = useRef(null);
   sessionRef.current = session;
+  const seenUnreadIdsRef = useRef(new Set());
 
-  // Live SSE bell listener (triggers when customer orders or submits payment slip)
+  // Live SSE + Serverless polling fallback (rings bell even on Vercel Serverless)
   useEffect(() => {
     if (!session?.shopId) return;
-    const es = new EventSource('/api/notifications/stream');
-    es.addEventListener('connected', () => setSseConnected(true));
-    es.onerror = () => setSseConnected(false);
 
     const handleReloadOrders = async (triggerBell) => {
       const cur = sessionRef.current;
@@ -333,12 +334,18 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
       const ordData = await ordRes.json();
       const prodData = await prodRes.json();
       const meData = await meRes.json();
+
+      for (const o of ordData.orders || []) {
+        if (!o.sellerRead) {
+          seenUnreadIdsRef.current.add(`${o.id}:${o.paymentStatus || ''}`);
+        }
+      }
+
       setUnreadCount(ordData.unreadCount || 0);
       await decryptWorkspaceData(cur, meData.shop, prodData.products, ordData.orders);
 
       if (triggerBell) {
         if (soundEnabledRef.current) playOrderBell();
-        // Show alert for newest unread order
         if (ordData.orders?.[0]) {
           try {
             const firstRaw = ordData.orders[0];
@@ -364,6 +371,10 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
         }
       }
     };
+
+    const es = new EventSource('/api/notifications/stream');
+    es.addEventListener('connected', () => setSseConnected(true));
+    es.onerror = () => setSseConnected(false);
 
     es.addEventListener('new-order', (e) => {
       try {
@@ -405,7 +416,36 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
       }
     });
 
-    return () => es.close();
+    // Polling fallback for Vercel Serverless (every 4 seconds)
+    const pollTimer = setInterval(async () => {
+      const cur = sessionRef.current;
+      if (!cur) return;
+      try {
+        const res = await fetch('/api/seller/orders', {
+          headers: { Authorization: `Bearer ${cur.sessionToken}` },
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        let hasNewAlert = false;
+        for (const o of data.orders || []) {
+          const sig = `${o.id}:${o.paymentStatus || ''}`;
+          if (!o.sellerRead && !seenUnreadIdsRef.current.has(sig)) {
+            hasNewAlert = true;
+            break;
+          }
+        }
+        if (hasNewAlert) {
+          handleReloadOrders(true);
+        }
+      } catch {
+        // ignore
+      }
+    }, 4000);
+
+    return () => {
+      clearInterval(pollTimer);
+      es.close();
+    };
   }, [session?.shopId]);
 
   // Register a brand new private zero-knowledge seller shop
@@ -1452,6 +1492,11 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
       )}
 
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 py-5 space-y-5">
+        {storageMode === 'ephemeral-tmp' && (
+          <div className="no-print rounded-2xl bg-amber-50 border border-amber-300 px-4 py-3 text-xs text-amber-900 font-semibold">
+            ⚠️ សម្គាល់៖ នៅលើ Vercel មិនទាន់បានភ្ជាប់ Database (Upstash Redis) ទេ — សូមចូល Vercel Project → Storage / Marketplace → បន្ថែម <strong>Upstash Redis</strong> រួច Redeploy ដើម្បីរក្សាទុកទិន្នន័យហាង និងការកម្មង់ឱ្យបានជាប់លាប់ ២៤ ម៉ោង!
+          </div>
+        )}
         {/* Private Buyer Link Banner */}
         <section className="no-print bg-white rounded-2xl p-4 border border-orange-200 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 text-xs">

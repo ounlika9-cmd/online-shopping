@@ -300,8 +300,9 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
 
   const myOrderKeysRef = useRef(myOrderKeys);
   myOrderKeysRef.current = myOrderKeys;
+  const seenSentOrdersRef = useRef(new Set());
 
-  // Live SSE sync for product stock, seller status updates, and sent invoices
+  // Live SSE + Polling fallback for product stock, status updates, and sent invoices
   useEffect(() => {
     if (!shopMeta?.id) return;
     const es = new EventSource('/api/notifications/stream');
@@ -350,6 +351,7 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
         if (shopId !== shopMeta.id) return;
         const entry = myOrderKeysRef.current.find((k) => k.orderId === orderId);
         if (!entry) return;
+        seenSentOrdersRef.current.add(orderId);
         const updatedList = await refreshMyOrders(myOrderKeysRef.current);
         const updated = updatedList.find((o) => o.id === orderId);
         if (updated) {
@@ -363,7 +365,33 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
       }
     });
 
-    return () => es.close();
+    // Polling fallback on Vercel Serverless (every 5 seconds when buyer has active orders)
+    const pollTimer = setInterval(async () => {
+      if (myOrderKeysRef.current.length === 0) return;
+      try {
+        const updatedList = await refreshMyOrders(myOrderKeysRef.current);
+        for (const ord of updatedList) {
+          if (
+            ord.sentToCustomer &&
+            ord.paymentStatus === 'awaiting_payment' &&
+            !seenSentOrdersRef.current.has(ord.id)
+          ) {
+            seenSentOrdersRef.current.add(ord.id);
+            setReceivedInvoiceOrder(ord);
+            showToast(
+              `${shopProfile?.name || 'អ្នកលក់'} បានផ្ញើវិក្កយបត្រ ${ord.invoiceNumber} & កុងធនាគារមកហើយ!`
+            );
+          }
+        }
+      } catch {
+        // ignore
+      }
+    }, 5000);
+
+    return () => {
+      clearInterval(pollTimer);
+      es.close();
+    };
   }, [shopMeta?.id, shopProfile?.name]);
 
   const filteredProducts = useMemo(() => {

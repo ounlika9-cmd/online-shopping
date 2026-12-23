@@ -4,49 +4,25 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { CATEGORIES, DELIVERY_METHODS, EXCHANGE_RATE } from './seed.js';
+import {
+  createSession,
+  deleteSession,
+  getPublicOriginFromFile,
+  getSessionShopId,
+  getStorageMode,
+  loadStore,
+  saveStore,
+} from './storage.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const DATA_DIR = path.join(__dirname, 'data');
-const STORE_PATH = path.join(DATA_DIR, 'vault-store.json');
 const DIST_DIR = path.resolve(__dirname, '../dist');
 
 const app = express();
-app.use(express.json({ limit: '15mb' }));
-
-// In-memory active seller sessions (token -> shopId)
-const activeSessions = new Map();
+app.use(express.json({ limit: '4mb' }));
 
 function hashToken(rawToken) {
   return crypto.createHash('sha256').update(String(rawToken)).digest('hex');
-}
-
-function loadStore() {
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
-  }
-  if (!fs.existsSync(STORE_PATH)) {
-    const initial = { shops: [], products: [], orders: [] };
-    fs.writeFileSync(STORE_PATH, JSON.stringify(initial, null, 2), 'utf8');
-    return initial;
-  }
-  try {
-    const raw = fs.readFileSync(STORE_PATH, 'utf8');
-    const parsed = JSON.parse(raw);
-    return {
-      shops: Array.isArray(parsed.shops) ? parsed.shops : [],
-      products: Array.isArray(parsed.products) ? parsed.products : [],
-      orders: Array.isArray(parsed.orders) ? parsed.orders : [],
-    };
-  } catch {
-    const fallback = { shops: [], products: [], orders: [] };
-    fs.writeFileSync(STORE_PATH, JSON.stringify(fallback, null, 2), 'utf8');
-    return fallback;
-  }
-}
-
-function saveStore(store) {
-  fs.writeFileSync(STORE_PATH, JSON.stringify(store, null, 2), 'utf8');
 }
 
 function sanitizeSlug(rawInput) {
@@ -58,7 +34,7 @@ function sanitizeSlug(rawInput) {
   return cleaned || `shop-${crypto.randomBytes(3).toString('hex')}`;
 }
 
-// SSE live notification stream (carries ONLY opaque IDs, zero plaintext business/customer data)
+// SSE live notification stream (local dev & persistent server; Vercel also uses fast polling)
 const sseClients = new Set();
 
 function broadcastEvent(eventName, payload) {
@@ -96,136 +72,154 @@ app.get('/api/notifications/stream', (req, res) => {
   });
 });
 
-// Metadata (categories, delivery methods, exchange rate, optional public tunnel URL)
+// Metadata (categories, delivery methods, exchange rate, storage mode, optional public origin)
 app.get('/api/meta', (_req, res) => {
-  let publicOrigin = process.env.PUBLIC_URL || '';
-  const publicUrlFile = path.join(DATA_DIR, 'public-url.txt');
-  if (!publicOrigin && fs.existsSync(publicUrlFile)) {
-    publicOrigin = fs.readFileSync(publicUrlFile, 'utf8').trim();
-  }
   res.json({
     exchangeRate: EXCHANGE_RATE,
     categories: CATEGORIES,
     deliveryMethods: DELIVERY_METHODS,
-    publicOrigin,
+    publicOrigin: getPublicOriginFromFile(),
+    storageMode: getStorageMode(),
   });
 });
 
 // Middleware: authenticate private Seller requests
-function requireSellerAuth(req, res, next) {
-  const header = req.headers.authorization || '';
-  const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
-  const shopId = activeSessions.get(token);
-  if (!token || !shopId) {
-    return res.status(401).json({ error: 'សូមចូលគណនីអ្នកលក់ជាមុនសិន' });
+async function requireSellerAuth(req, res, next) {
+  try {
+    const header = req.headers.authorization || '';
+    const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
+    const shopId = await getSessionShopId(token);
+    if (!token || !shopId) {
+      return res.status(401).json({ error: 'សូមចូលគណនីអ្នកលក់ជាមុនសិន' });
+    }
+    req.authShopId = shopId;
+    next();
+  } catch (err) {
+    console.error('Auth error:', err);
+    res.status(500).json({ error: 'មានបញ្ហាក្នុងការផ្ទៀងផ្ទាត់គណនី' });
   }
-  req.authShopId = shopId;
-  next();
 }
 
-// 1. Private Seller Registration (Zero-Knowledge: server never receives password or plaintext shop data)
-app.post('/api/auth/register', (req, res) => {
-  const store = loadStore();
-  const {
-    slug: rawSlug,
-    salt,
-    authToken,
-    encryptedVault,
-    publicKeyJwk,
-    encryptedProfile,
-    encryptedBankAccount,
-  } = req.body || {};
+// 1. Private Seller Registration
+app.post('/api/auth/register', async (req, res) => {
+  try {
+    const store = await loadStore();
+    const {
+      slug: rawSlug,
+      salt,
+      authToken,
+      encryptedVault,
+      publicKeyJwk,
+      encryptedProfile,
+      encryptedBankAccount,
+    } = req.body || {};
 
-  if (!salt || !authToken || !encryptedVault || !publicKeyJwk || !encryptedProfile) {
-    return res.status(400).json({ error: 'ទិន្នន័យអ៊ីនគ្រីបមិនគ្រប់គ្រាន់' });
+    if (!salt || !authToken || !encryptedVault || !publicKeyJwk || !encryptedProfile) {
+      return res.status(400).json({ error: 'ទិន្នន័យអ៊ីនគ្រីបមិនគ្រប់គ្រាន់' });
+    }
+
+    let slug = sanitizeSlug(rawSlug);
+    while (store.shops.some((s) => s.slug.toLowerCase() === slug)) {
+      slug = `${slug}-${crypto.randomBytes(2).toString('hex')}`;
+    }
+
+    const newShop = {
+      id: `shop-${crypto.randomUUID()}`,
+      slug,
+      salt,
+      authVerifier: hashToken(authToken),
+      encryptedVault,
+      publicKeyJwk,
+      encryptedProfile,
+      encryptedBankAccount: encryptedBankAccount || null,
+      invoiceCounter: 0,
+      createdAt: new Date().toISOString(),
+    };
+
+    store.shops.push(newShop);
+    await saveStore(store);
+
+    const sessionToken = await createSession(newShop.id);
+
+    res.status(201).json({
+      sessionToken,
+      shop: {
+        id: newShop.id,
+        slug: newShop.slug,
+        salt: newShop.salt,
+        encryptedVault: newShop.encryptedVault,
+        publicKeyJwk: newShop.publicKeyJwk,
+        encryptedProfile: newShop.encryptedProfile,
+        encryptedBankAccount: newShop.encryptedBankAccount,
+      },
+    });
+  } catch (err) {
+    console.error('Register error:', err);
+    res.status(500).json({ error: 'មានបញ្ហាក្នុងការបង្កើតគណនី' });
   }
-
-  let slug = sanitizeSlug(rawSlug);
-  while (store.shops.some((s) => s.slug.toLowerCase() === slug)) {
-    slug = `${slug}-${crypto.randomBytes(2).toString('hex')}`;
-  }
-
-  const newShop = {
-    id: `shop-${crypto.randomUUID()}`,
-    slug,
-    salt,
-    authVerifier: hashToken(authToken),
-    encryptedVault,
-    publicKeyJwk,
-    encryptedProfile,
-    encryptedBankAccount: encryptedBankAccount || null,
-    invoiceCounter: 0,
-    createdAt: new Date().toISOString(),
-  };
-
-  store.shops.push(newShop);
-  saveStore(store);
-
-  const sessionToken = crypto.randomBytes(32).toString('hex');
-  activeSessions.set(sessionToken, newShop.id);
-
-  res.status(201).json({
-    sessionToken,
-    shop: {
-      id: newShop.id,
-      slug: newShop.slug,
-      salt: newShop.salt,
-      encryptedVault: newShop.encryptedVault,
-      publicKeyJwk: newShop.publicKeyJwk,
-      encryptedProfile: newShop.encryptedProfile,
-      encryptedBankAccount: newShop.encryptedBankAccount,
-    },
-  });
 });
 
 // 2. Seller Login Challenge + Verification
-app.get('/api/auth/challenge/:slug', (req, res) => {
-  const store = loadStore();
-  const slug = String(req.params.slug || '').trim().toLowerCase();
-  const shop = store.shops.find((s) => s.slug.toLowerCase() === slug);
-  if (!shop) {
-    return res.status(404).json({ error: 'លេខសម្គាល់ហាង ឬពាក្យសម្ងាត់មិនត្រឹមត្រូវ' });
+app.get('/api/auth/challenge/:slug', async (req, res) => {
+  try {
+    const store = await loadStore();
+    const slug = String(req.params.slug || '').trim().toLowerCase();
+    const shop = store.shops.find((s) => s.slug.toLowerCase() === slug);
+    if (!shop) {
+      return res.status(404).json({ error: 'លេខសម្គាល់ហាង ឬពាក្យសម្ងាត់មិនត្រឹមត្រូវ' });
+    }
+    res.json({ salt: shop.salt, slug: shop.slug });
+  } catch (err) {
+    console.error('Challenge error:', err);
+    res.status(500).json({ error: 'មានបញ្ហាប្រព័ន្ធ' });
   }
-  res.json({ salt: shop.salt, slug: shop.slug });
 });
 
-app.post('/api/auth/login', (req, res) => {
-  const store = loadStore();
-  const { slug, authToken } = req.body || {};
-  const shop = store.shops.find(
-    (s) => s.slug.toLowerCase() === String(slug || '').trim().toLowerCase()
-  );
-  if (!shop || !authToken || hashToken(authToken) !== shop.authVerifier) {
-    return res.status(401).json({ error: 'លេខសម្គាល់ហាង ឬពាក្យសម្ងាត់មិនត្រឹមត្រូវ' });
+app.post('/api/auth/login', async (req, res) => {
+  try {
+    const store = await loadStore();
+    const { slug, authToken } = req.body || {};
+    const shop = store.shops.find(
+      (s) => s.slug.toLowerCase() === String(slug || '').trim().toLowerCase()
+    );
+    if (!shop || !authToken || hashToken(authToken) !== shop.authVerifier) {
+      return res.status(401).json({ error: 'លេខសម្គាល់ហាង ឬពាក្យសម្ងាត់មិនត្រឹមត្រូវ' });
+    }
+
+    const sessionToken = await createSession(shop.id);
+
+    res.json({
+      sessionToken,
+      shop: {
+        id: shop.id,
+        slug: shop.slug,
+        salt: shop.salt,
+        encryptedVault: shop.encryptedVault,
+        publicKeyJwk: shop.publicKeyJwk,
+        encryptedProfile: shop.encryptedProfile,
+        encryptedBankAccount: shop.encryptedBankAccount,
+      },
+    });
+  } catch (err) {
+    console.error('Login error:', err);
+    res.status(500).json({ error: 'មានបញ្ហាក្នុងការចូលគណនី' });
   }
-
-  const sessionToken = crypto.randomBytes(32).toString('hex');
-  activeSessions.set(sessionToken, shop.id);
-
-  res.json({
-    sessionToken,
-    shop: {
-      id: shop.id,
-      slug: shop.slug,
-      salt: shop.salt,
-      encryptedVault: shop.encryptedVault,
-      publicKeyJwk: shop.publicKeyJwk,
-      encryptedProfile: shop.encryptedProfile,
-      encryptedBankAccount: shop.encryptedBankAccount,
-    },
-  });
 });
 
-app.post('/api/auth/logout', (req, res) => {
-  const header = req.headers.authorization || '';
-  const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
-  if (token) activeSessions.delete(token);
-  res.json({ ok: true });
+app.post('/api/auth/logout', async (req, res) => {
+  try {
+    const header = req.headers.authorization || '';
+    const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
+    if (token) await deleteSession(token);
+    res.json({ ok: true });
+  } catch {
+    res.json({ ok: true });
+  }
 });
 
-// 3. Authenticated Seller Endpoints (strictly scoped to req.authShopId)
-app.get('/api/seller/me', requireSellerAuth, (req, res) => {
-  const store = loadStore();
+// 3. Authenticated Seller Endpoints
+app.get('/api/seller/me', requireSellerAuth, async (req, res) => {
+  const store = await loadStore();
   const shop = store.shops.find((s) => s.id === req.authShopId);
   if (!shop) return res.status(404).json({ error: 'រកមិនឃើញគណនី' });
   res.json({
@@ -241,8 +235,8 @@ app.get('/api/seller/me', requireSellerAuth, (req, res) => {
   });
 });
 
-app.patch('/api/seller/shop', requireSellerAuth, (req, res) => {
-  const store = loadStore();
+app.patch('/api/seller/shop', requireSellerAuth, async (req, res) => {
+  const store = await loadStore();
   const shop = store.shops.find((s) => s.id === req.authShopId);
   if (!shop) return res.status(404).json({ error: 'រកមិនឃើញគណនី' });
 
@@ -250,7 +244,7 @@ app.patch('/api/seller/shop', requireSellerAuth, (req, res) => {
   if (encryptedProfile !== undefined) shop.encryptedProfile = encryptedProfile;
   if (encryptedBankAccount !== undefined) shop.encryptedBankAccount = encryptedBankAccount;
 
-  saveStore(store);
+  await saveStore(store);
   broadcastEvent('shop-updated', { shopId: shop.id });
   res.json({
     shop: {
@@ -265,14 +259,14 @@ app.patch('/api/seller/shop', requireSellerAuth, (req, res) => {
   });
 });
 
-app.get('/api/seller/products', requireSellerAuth, (req, res) => {
-  const store = loadStore();
+app.get('/api/seller/products', requireSellerAuth, async (req, res) => {
+  const store = await loadStore();
   const products = store.products.filter((p) => p.shopId === req.authShopId);
   res.json({ products });
 });
 
-app.post('/api/seller/products', requireSellerAuth, (req, res) => {
-  const store = loadStore();
+app.post('/api/seller/products', requireSellerAuth, async (req, res) => {
+  const store = await loadStore();
   const { encryptedData } = req.body || {};
   if (!encryptedData?.iv || !encryptedData?.ct) {
     return res.status(400).json({ error: 'ទិន្នន័យទំនិញត្រូវតែអ៊ីនគ្រីបជាមុន' });
@@ -284,13 +278,13 @@ app.post('/api/seller/products', requireSellerAuth, (req, res) => {
     createdAt: new Date().toISOString(),
   };
   store.products.unshift(newProduct);
-  saveStore(store);
+  await saveStore(store);
   broadcastEvent('products-updated', { shopId: req.authShopId });
   res.status(201).json({ product: newProduct });
 });
 
-app.patch('/api/seller/products/:id', requireSellerAuth, (req, res) => {
-  const store = loadStore();
+app.patch('/api/seller/products/:id', requireSellerAuth, async (req, res) => {
+  const store = await loadStore();
   const product = store.products.find(
     (p) => p.id === req.params.id && p.shopId === req.authShopId
   );
@@ -299,25 +293,25 @@ app.patch('/api/seller/products/:id', requireSellerAuth, (req, res) => {
   if (req.body?.encryptedData) {
     product.encryptedData = req.body.encryptedData;
   }
-  saveStore(store);
+  await saveStore(store);
   broadcastEvent('products-updated', { shopId: req.authShopId });
   res.json({ product });
 });
 
-app.delete('/api/seller/products/:id', requireSellerAuth, (req, res) => {
-  const store = loadStore();
+app.delete('/api/seller/products/:id', requireSellerAuth, async (req, res) => {
+  const store = await loadStore();
   const idx = store.products.findIndex(
     (p) => p.id === req.params.id && p.shopId === req.authShopId
   );
   if (idx === -1) return res.status(404).json({ error: 'រកមិនឃើញទំនិញទេ' });
   store.products.splice(idx, 1);
-  saveStore(store);
+  await saveStore(store);
   broadcastEvent('products-updated', { shopId: req.authShopId });
   res.json({ ok: true });
 });
 
-app.get('/api/seller/orders', requireSellerAuth, (req, res) => {
-  const store = loadStore();
+app.get('/api/seller/orders', requireSellerAuth, async (req, res) => {
+  const store = await loadStore();
   const orders = store.orders
     .filter((o) => o.shopId === req.authShopId)
     .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
@@ -325,20 +319,20 @@ app.get('/api/seller/orders', requireSellerAuth, (req, res) => {
   res.json({ orders, unreadCount });
 });
 
-app.post('/api/seller/orders/mark-all-read', requireSellerAuth, (req, res) => {
-  const store = loadStore();
+app.post('/api/seller/orders/mark-all-read', requireSellerAuth, async (req, res) => {
+  const store = await loadStore();
   for (const order of store.orders) {
     if (order.shopId === req.authShopId) {
       order.sellerRead = true;
     }
   }
-  saveStore(store);
+  await saveStore(store);
   broadcastEvent('orders-read', { shopId: req.authShopId, unreadCount: 0 });
   res.json({ ok: true, unreadCount: 0 });
 });
 
-app.post('/api/seller/orders/:id/send-invoice', requireSellerAuth, (req, res) => {
-  const store = loadStore();
+app.post('/api/seller/orders/:id/send-invoice', requireSellerAuth, async (req, res) => {
+  const store = await loadStore();
   const order = store.orders.find(
     (o) => o.id === req.params.id && o.shopId === req.authShopId
   );
@@ -357,7 +351,7 @@ app.post('/api/seller/orders/:id/send-invoice', requireSellerAuth, (req, res) =>
   }
   order.sellerRead = true;
 
-  saveStore(store);
+  await saveStore(store);
   const unreadCount = store.orders.filter(
     (o) => o.shopId === req.authShopId && !o.sellerRead
   ).length;
@@ -366,8 +360,8 @@ app.post('/api/seller/orders/:id/send-invoice', requireSellerAuth, (req, res) =>
   res.json({ order, unreadCount });
 });
 
-app.patch('/api/seller/orders/:id', requireSellerAuth, (req, res) => {
-  const store = loadStore();
+app.patch('/api/seller/orders/:id', requireSellerAuth, async (req, res) => {
+  const store = await loadStore();
   const order = store.orders.find(
     (o) => o.id === req.params.id && o.shopId === req.authShopId
   );
@@ -381,7 +375,7 @@ app.patch('/api/seller/orders/:id', requireSellerAuth, (req, res) => {
     order.encryptedDeliveryUpdate = encryptedDeliveryUpdate;
   }
 
-  saveStore(store);
+  await saveStore(store);
   const unreadCount = store.orders.filter(
     (o) => o.shopId === req.authShopId && !o.sellerRead
   ).length;
@@ -389,9 +383,9 @@ app.patch('/api/seller/orders/:id', requireSellerAuth, (req, res) => {
   res.json({ order, unreadCount });
 });
 
-// 4. Public Blind Storefront Endpoints (buyers decrypt locally with #k= in URL hash)
-app.get('/api/public/shop/:slug', (req, res) => {
-  const store = loadStore();
+// 4. Public Blind Storefront Endpoints
+app.get('/api/public/shop/:slug', async (req, res) => {
+  const store = await loadStore();
   const slug = String(req.params.slug || '').trim().toLowerCase();
   const shop = store.shops.find((s) => s.slug.toLowerCase() === slug);
   if (!shop) {
@@ -409,8 +403,8 @@ app.get('/api/public/shop/:slug', (req, res) => {
   });
 });
 
-app.post('/api/public/orders', (req, res) => {
-  const store = loadStore();
+app.post('/api/public/orders', async (req, res) => {
+  const store = await loadStore();
   const {
     shopId,
     encryptedOrder,
@@ -426,7 +420,6 @@ app.post('/api/public/orders', (req, res) => {
     return res.status(400).json({ error: 'ទិន្នន័យការកម្មង់ត្រូវតែអ៊ីនគ្រីបជាមុន' });
   }
 
-  // Update encrypted stock blobs for ordered products
   if (Array.isArray(productUpdates)) {
     for (const upd of productUpdates) {
       const prod = store.products.find(
@@ -459,7 +452,7 @@ app.post('/api/public/orders', (req, res) => {
   };
 
   store.orders.unshift(newOrder);
-  saveStore(store);
+  await saveStore(store);
 
   const unreadCount = store.orders.filter(
     (o) => o.shopId === shop.id && !o.sellerRead
@@ -472,8 +465,8 @@ app.post('/api/public/orders', (req, res) => {
   res.status(201).json({ order: newOrder });
 });
 
-app.get('/api/public/orders/:orderId', (req, res) => {
-  const store = loadStore();
+app.get('/api/public/orders/:orderId', async (req, res) => {
+  const store = await loadStore();
   const order = store.orders.find((o) => o.id === req.params.orderId);
   if (!order) return res.status(404).json({ error: 'រកមិនឃើញការកម្មង់ទេ' });
   res.json({
@@ -494,8 +487,8 @@ app.get('/api/public/orders/:orderId', (req, res) => {
   });
 });
 
-app.post('/api/public/orders/:orderId/payment-proof', (req, res) => {
-  const store = loadStore();
+app.post('/api/public/orders/:orderId/payment-proof', async (req, res) => {
+  const store = await loadStore();
   const order = store.orders.find((o) => o.id === req.params.orderId);
   if (!order) return res.status(404).json({ error: 'រកមិនឃើញការកម្មង់ទេ' });
 
@@ -508,7 +501,7 @@ app.post('/api/public/orders/:orderId/payment-proof', (req, res) => {
   order.encryptedPaymentProof = encryptedPaymentProof;
   order.sellerRead = false;
 
-  saveStore(store);
+  await saveStore(store);
   const unreadCount = store.orders.filter(
     (o) => o.shopId === order.shopId && !o.sellerRead
   ).length;
@@ -525,8 +518,8 @@ app.post('/api/public/orders/:orderId/payment-proof', (req, res) => {
   res.json({ ok: true, orderId: order.id });
 });
 
-// Serve built frontend if available
-if (fs.existsSync(DIST_DIR)) {
+// Serve built frontend locally (on Vercel, CDN serves dist/ and rewrites handle SPA)
+if (!process.env.VERCEL && fs.existsSync(DIST_DIR)) {
   app.use(express.static(DIST_DIR));
   app.get('*', (req, res, next) => {
     if (req.path.startsWith('/api')) return next();
@@ -534,7 +527,11 @@ if (fs.existsSync(DIST_DIR)) {
   });
 }
 
-const PORT = process.env.PORT || 3001;
-app.listen(PORT, () => {
-  console.log(`Private E2EE Seller App running on http://localhost:${PORT}`);
-});
+if (!process.env.VERCEL) {
+  const PORT = process.env.PORT || 3001;
+  app.listen(PORT, () => {
+    console.log(`Hang Kon Khmer E2EE server running on http://localhost:${PORT}`);
+  });
+}
+
+export default app;
