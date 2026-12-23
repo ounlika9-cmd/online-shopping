@@ -34,6 +34,7 @@ import {
   LogOut,
   ShieldCheck,
   KeyRound,
+  Pencil,
 } from 'lucide-react';
 import { KhmerLogo } from '../components/KhmerLogo';
 import { InvoiceView } from '../components/InvoiceView';
@@ -159,6 +160,24 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
   const [uploadError, setUploadError] = useState('');
   const [creatingProduct, setCreatingProduct] = useState(false);
   const fileInputRef = useRef(null);
+
+  // Edit product modal state
+  const [editingProduct, setEditingProduct] = useState(null);
+  const [editProdForm, setEditProdForm] = useState({
+    title: '',
+    subtitle: '',
+    category: 'cosmetics',
+    price: '',
+    currency: 'USD',
+    stock: '0',
+    stockUnit: 'piece',
+    unitsPerPack: '1',
+    image: '',
+  });
+  const [savingEditProduct, setSavingEditProduct] = useState(false);
+  const [uploadingEditImage, setUploadingEditImage] = useState(false);
+  const [editUploadError, setEditUploadError] = useState('');
+  const editFileInputRef = useRef(null);
 
   // Send Invoice + Bank modal
   const [sendModalOpen, setSendModalOpen] = useState(false);
@@ -776,6 +795,72 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
       setProducts((prev) =>
         prev.map((p) => (p.id === prod.id ? { ...p, ...updatedBody } : p))
       );
+    }
+  };
+
+  const openEditProductModal = (prod) => {
+    setEditingProduct(prod);
+    setEditUploadError('');
+    setEditProdForm({
+      title: prod.title || '',
+      subtitle: prod.subtitle || '',
+      category: prod.category || categories[0]?.id || 'cosmetics',
+      price: prod.price != null ? String(Number(prod.price)) : '',
+      currency: 'USD',
+      stock: String(Math.max(0, Number(prod.stock || 0))),
+      stockUnit: prod.stockUnit || 'piece',
+      unitsPerPack: String(Math.max(1, Number(prod.unitsPerPack || 1))),
+      image: prod.image || '',
+    });
+  };
+
+  const handleEditProductImagePick = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setEditUploadError('');
+    setUploadingEditImage(true);
+    try {
+      const compressed = await compressImageToDataUrl(file, 640, 0.82);
+      setEditProdForm((prev) => ({ ...prev, image: compressed }));
+    } catch (err) {
+      setEditUploadError(err.message || 'មិនអាចអានរូបភាពបានទេ');
+    } finally {
+      setUploadingEditImage(false);
+      if (editFileInputRef.current) editFileInputRef.current.value = '';
+    }
+  };
+
+  const handleSaveEditProduct = async (e) => {
+    e.preventDefault();
+    if (!editingProduct || !session) return;
+    const rawPrice = Number(editProdForm.price);
+    if (!editProdForm.title.trim() || !editProdForm.price || Number.isNaN(rawPrice) || rawPrice <= 0) {
+      return;
+    }
+    const priceUSD =
+      editProdForm.currency === 'KHR'
+        ? Number((rawPrice / EXCHANGE_RATE).toFixed(2))
+        : Number(rawPrice.toFixed(2));
+    const unit = editProdForm.stockUnit || 'piece';
+    const perPack = unit === 'piece' ? 1 : Math.max(1, Number(editProdForm.unitsPerPack) || 1);
+    const totalStock = Math.max(0, Math.round(Number(editProdForm.stock) || 0));
+
+    setSavingEditProduct(true);
+    try {
+      await updateEncryptedProduct(editingProduct, {
+        title: editProdForm.title.trim(),
+        subtitle: editProdForm.subtitle.trim(),
+        category: editProdForm.category,
+        price: priceUSD,
+        originalPrice: priceUSD,
+        stock: totalStock,
+        stockUnit: unit,
+        unitsPerPack: perPack,
+        image: editProdForm.image,
+      });
+      setEditingProduct(null);
+    } finally {
+      setSavingEditProduct(false);
     }
   };
 
@@ -2275,6 +2360,15 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
 
                         <button
                           type="button"
+                          onClick={() => openEditProductModal(prod)}
+                          title="កែប្រែទំនិញ & តម្លៃ"
+                          className="p-2 rounded-xl text-stone-500 hover:text-[#FF5000] hover:bg-orange-50 cursor-pointer flex items-center gap-1 text-xs font-bold"
+                        >
+                          <Pencil className="w-4 h-4" />
+                          <span className="hidden sm:inline">កែប្រែ</span>
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => handleDeleteProduct(prod.id)}
                           className="p-2 rounded-xl text-stone-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
                         >
@@ -2773,6 +2867,325 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                   </div>
                 </div>
               )}
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Product Modal */}
+      {editingProduct && (
+        <div
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
+          onClick={() => !savingEditProduct && setEditingProduct(null)}
+        >
+          <div
+            className="bg-white rounded-3xl max-w-lg w-full shadow-2xl overflow-hidden my-auto max-h-[92vh] flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="bg-stone-900 text-white px-5 py-4 flex items-center justify-between shrink-0">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-[#FF5000] flex items-center justify-center">
+                  <Pencil className="w-4 h-4 text-white" />
+                </div>
+                <div>
+                  <h3 className="font-extrabold text-sm sm:text-base">
+                    កែប្រែទំនិញ & តម្លៃលក់
+                  </h3>
+                  <p className="text-[11px] text-stone-400">
+                    អាប់ដេតតម្លៃឡើង/ចុះ ស្តុក រូបភាព — អ៊ីនគ្រីប 100%
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => !savingEditProduct && setEditingProduct(null)}
+                className="p-1.5 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-300 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form
+              onSubmit={handleSaveEditProduct}
+              className="p-5 space-y-3.5 overflow-y-auto flex-1"
+            >
+              <div>
+                <label className="block text-xs font-bold text-stone-600 mb-1">
+                  ឈ្មោះទំនិញ *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={editProdForm.title}
+                  onChange={(e) =>
+                    setEditProdForm((prev) => ({ ...prev, title: e.target.value }))
+                  }
+                  className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm focus:outline-none focus:border-[#FF5000]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-stone-600 mb-1">
+                  ការពិពណ៌នាខ្លី
+                </label>
+                <div className="flex items-center rounded-xl border border-stone-300 bg-white overflow-hidden focus-within:border-[#FF5000]">
+                  <input
+                    type="text"
+                    value={editProdForm.subtitle}
+                    onChange={(e) =>
+                      setEditProdForm((prev) => ({
+                        ...prev,
+                        subtitle: e.target.value,
+                      }))
+                    }
+                    placeholder="ឧ. គុណភាពល្អ 100%"
+                    className="flex-1 min-w-0 px-3 py-2 text-sm focus:outline-none"
+                  />
+                  <select
+                    value=""
+                    onChange={(e) => {
+                      if (e.target.value) {
+                        setEditProdForm((prev) => ({
+                          ...prev,
+                          subtitle: e.target.value,
+                        }));
+                      }
+                    }}
+                    className="bg-stone-50 border-l border-stone-200 px-2.5 py-2 text-xs font-bold text-stone-700 focus:outline-none cursor-pointer shrink-0"
+                  >
+                    <option value="">ជ្រើសស្រាប់</option>
+                    {PRESET_DESCRIPTIONS.map((desc) => (
+                      <option key={desc} value={desc}>
+                        {desc}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-stone-600 mb-1">
+                    តម្លៃលក់ *
+                  </label>
+                  <div className="flex items-center rounded-xl border border-stone-300 bg-white overflow-hidden focus-within:border-[#FF5000]">
+                    <input
+                      type="number"
+                      step={editProdForm.currency === 'USD' ? '0.01' : '100'}
+                      min={editProdForm.currency === 'USD' ? '0.01' : '100'}
+                      required
+                      value={editProdForm.price}
+                      onChange={(e) =>
+                        setEditProdForm((prev) => ({
+                          ...prev,
+                          price: e.target.value,
+                        }))
+                      }
+                      className="flex-1 min-w-0 px-3 py-2 text-sm focus:outline-none"
+                    />
+                    <select
+                      value={editProdForm.currency}
+                      onChange={(e) => {
+                        const next = e.target.value;
+                        setEditProdForm((prev) => {
+                          let nextPrice = prev.price;
+                          if (prev.price && !Number.isNaN(Number(prev.price))) {
+                            const cur = Number(prev.price);
+                            nextPrice =
+                              next === 'KHR'
+                                ? String(Math.round(cur * EXCHANGE_RATE))
+                                : (cur / EXCHANGE_RATE).toFixed(2);
+                          }
+                          return { ...prev, currency: next, price: nextPrice };
+                        });
+                      }}
+                      className="bg-stone-50 border-l border-stone-200 px-2 py-2 text-xs font-extrabold text-[#FF5000] focus:outline-none cursor-pointer shrink-0"
+                    >
+                      <option value="USD">$</option>
+                      <option value="KHR">៛</option>
+                    </select>
+                  </div>
+                  {editProdForm.price && !Number.isNaN(Number(editProdForm.price)) && (
+                    <div className="text-[11px] text-stone-500 mt-1 font-semibold">
+                      {editProdForm.currency === 'USD'
+                        ? `≈ ${formatKHR(Number(editProdForm.price))}`
+                        : `≈ ${formatUSD(Number(editProdForm.price) / EXCHANGE_RATE)}`}
+                    </div>
+                  )}
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-stone-600 mb-1">
+                    ប្រភេទទំនិញ
+                  </label>
+                  <select
+                    value={editProdForm.category}
+                    onChange={(e) =>
+                      setEditProdForm((prev) => ({
+                        ...prev,
+                        category: e.target.value,
+                      }))
+                    }
+                    className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm bg-white focus:outline-none focus:border-[#FF5000]"
+                  >
+                    {categories.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-stone-600 mb-1">
+                    ស្តុករាយសរុបបច្ចុប្បន្ន
+                  </label>
+                  <div className="flex items-center rounded-xl border border-stone-300 bg-white overflow-hidden focus-within:border-[#FF5000]">
+                    <input
+                      type="number"
+                      min="0"
+                      value={editProdForm.stock}
+                      onChange={(e) =>
+                        setEditProdForm((prev) => ({
+                          ...prev,
+                          stock: e.target.value,
+                        }))
+                      }
+                      className="flex-1 min-w-0 px-3 py-2 text-sm focus:outline-none"
+                    />
+                    <select
+                      value={editProdForm.stockUnit}
+                      onChange={(e) => {
+                        const next = e.target.value;
+                        setEditProdForm((prev) => ({
+                          ...prev,
+                          stockUnit: next,
+                          unitsPerPack:
+                            next === 'dozen'
+                              ? '12'
+                              : next === 'case' && prev.unitsPerPack === '12'
+                              ? '24'
+                              : next === 'piece'
+                              ? '1'
+                              : prev.unitsPerPack,
+                        }));
+                      }}
+                      className="bg-stone-50 border-l border-stone-200 px-2 py-2 text-xs font-extrabold text-stone-800 focus:outline-none cursor-pointer shrink-0"
+                    >
+                      <option value="case">កេស</option>
+                      <option value="dozen">ឡូ</option>
+                      <option value="piece">រាយ</option>
+                    </select>
+                  </div>
+                </div>
+
+                {editProdForm.stockUnit !== 'piece' && (
+                  <div>
+                    <label className="block text-xs font-bold text-stone-600 mb-1">
+                      ក្នុង ១ {editProdForm.stockUnit === 'case' ? 'កេស' : 'ឡូ'} (រាយ)
+                    </label>
+                    <div className="flex items-center rounded-xl border border-stone-300 bg-white overflow-hidden focus-within:border-[#FF5000]">
+                      <input
+                        type="number"
+                        min="1"
+                        value={editProdForm.unitsPerPack}
+                        onChange={(e) =>
+                          setEditProdForm((prev) => ({
+                            ...prev,
+                            unitsPerPack: e.target.value,
+                          }))
+                        }
+                        className="flex-1 min-w-0 px-3 py-2 text-sm focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const pack = Math.max(1, Number(editProdForm.unitsPerPack) || 1);
+                          setEditProdForm((prev) => ({
+                            ...prev,
+                            stock: String(Math.max(0, Number(prev.stock || 0)) + pack),
+                          }));
+                        }}
+                        className="bg-emerald-50 hover:bg-emerald-100 border-l border-emerald-200 px-2.5 py-2 text-xs font-extrabold text-emerald-700 cursor-pointer shrink-0"
+                      >
+                        +១ {editProdForm.stockUnit === 'case' ? 'កេស' : 'ឡូ'}
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {editProdForm.stockUnit !== 'piece' && (
+                <div className="text-[11px] text-emerald-700 font-bold bg-emerald-50 px-3 py-1.5 rounded-xl border border-emerald-200">
+                  ស្តុកបច្ចុប្បន្ន: {Math.floor(Math.max(0, Number(editProdForm.stock || 0)) / Math.max(1, Number(editProdForm.unitsPerPack || 1)))}{' '}
+                  {editProdForm.stockUnit === 'case' ? 'កេស' : 'ឡូ'}{' '}
+                  {Math.max(0, Number(editProdForm.stock || 0)) % Math.max(1, Number(editProdForm.unitsPerPack || 1)) > 0
+                    ? `និង ${Math.max(0, Number(editProdForm.stock || 0)) % Math.max(1, Number(editProdForm.unitsPerPack || 1))} រាយ `
+                    : ''}
+                  (សរុប {Math.max(0, Number(editProdForm.stock || 0))} រាយ)
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-bold text-stone-600 mb-1.5">
+                  រូបភាពទំនិញ (ជ្រើសពីអាល់ប៊ុម)
+                </label>
+                <input
+                  ref={editFileInputRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={handleEditProductImagePick}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  onClick={() => editFileInputRef.current?.click()}
+                  disabled={uploadingEditImage}
+                  className="w-full p-2.5 rounded-2xl border-2 border-dashed border-orange-300 hover:border-[#FF5000] bg-orange-50/50 hover:bg-orange-50 transition flex items-center gap-3 text-left cursor-pointer"
+                >
+                  <div className="w-14 h-14 rounded-xl overflow-hidden border border-stone-200 bg-white shrink-0 flex items-center justify-center">
+                    {editProdForm.image ? (
+                      <img
+                        src={editProdForm.image}
+                        alt="Preview"
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <ImagePlus className="w-5 h-5 text-[#FF5000]" />
+                    )}
+                  </div>
+                  <div className="text-xs font-extrabold text-[#FF5000]">
+                    {uploadingEditImage
+                      ? 'កំពុងអាប់ឡូត & អ៊ីនគ្រីប...'
+                      : 'ចុចផ្លាស់ប្តូររូបភាពពីអាល់ប៊ុម'}
+                  </div>
+                </button>
+                {editUploadError && (
+                  <p className="text-[11px] text-rose-600 font-bold mt-1">
+                    {editUploadError}
+                  </p>
+                )}
+              </div>
+
+              <div className="flex gap-2.5 pt-2">
+                <button
+                  type="button"
+                  disabled={savingEditProduct}
+                  onClick={() => setEditingProduct(null)}
+                  className="px-4 py-2.5 rounded-xl border border-stone-300 text-stone-700 font-bold text-sm hover:bg-stone-50 cursor-pointer"
+                >
+                  បោះបង់
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingEditProduct}
+                  className="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-[#FF5000] to-[#FF7A00] text-white font-extrabold text-sm shadow-md hover:opacity-95 cursor-pointer disabled:opacity-60"
+                >
+                  {savingEditProduct ? 'កំពុងរក្សាទុក...' : 'រក្សាទុកការកែប្រែ'}
+                </button>
+              </div>
             </form>
           </div>
         </div>
