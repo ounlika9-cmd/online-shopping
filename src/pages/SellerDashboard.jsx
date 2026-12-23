@@ -156,6 +156,8 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
   const [newBrandInput, setNewBrandInput] = useState('');
   const [savingBrands, setSavingBrands] = useState(false);
   const [newProdPrice, setNewProdPrice] = useState('');
+  const [newProdDozenPrice, setNewProdDozenPrice] = useState('');
+  const [newProdCasePrice, setNewProdCasePrice] = useState('');
   const [priceCurrency, setPriceCurrency] = useState('USD'); // 'USD' | 'KHR'
   const [newProdStock, setNewProdStock] = useState('1');
   const [stockUnit, setStockUnit] = useState('case'); // 'case' | 'dozen' | 'piece'
@@ -174,6 +176,8 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
     category: 'cosmetics',
     brand: '',
     price: '',
+    dozenPrice: '',
+    casePrice: '',
     currency: 'USD',
     stock: '0',
     extraPieces: '0',
@@ -779,6 +783,23 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
     }
   };
 
+  const convertCurrencyInput = (val, nextCurrency) => {
+    if (val === '' || val == null || Number.isNaN(Number(val))) return '';
+    const cur = Number(val);
+    if (cur <= 0) return '';
+    return nextCurrency === 'KHR'
+      ? String(Math.round(cur * EXCHANGE_RATE))
+      : (cur / EXCHANGE_RATE).toFixed(2);
+  };
+
+  const parseOptionalUsd = (val, currency) => {
+    const num = Number(val);
+    if (!val || Number.isNaN(num) || num <= 0) return null;
+    return currency === 'KHR'
+      ? Number((num / EXCHANGE_RATE).toFixed(4))
+      : Number(num.toFixed(2));
+  };
+
   const handleCreateProduct = async (e) => {
     e.preventDefault();
     const rawVal = Number(newProdPrice);
@@ -790,6 +811,8 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
         priceCurrency === 'KHR'
           ? Number((rawVal / EXCHANGE_RATE).toFixed(4))
           : Number(rawVal.toFixed(2));
+      const dozenPriceUsd = parseOptionalUsd(newProdDozenPrice, priceCurrency);
+      const casePriceUsd = parseOptionalUsd(newProdCasePrice, priceCurrency);
       const rawQty = Math.max(0, Number(newProdStock) || 0);
       const packSize =
         stockUnit === 'piece' ? 1 : Math.max(1, Number(unitsPerPack) || 1);
@@ -802,6 +825,8 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
         category: newProdCategory,
         brand: trimmedBrand,
         price: priceNum,
+        dozenPrice: dozenPriceUsd,
+        casePrice: casePriceUsd,
         originalPrice: priceNum,
         soldCount: 0,
         rating: 5.0,
@@ -838,6 +863,8 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
         setNewProdTitle('');
         setNewProdSubtitle('');
         setNewProdPrice('');
+        setNewProdDozenPrice('');
+        setNewProdCasePrice('');
         setNewProdImage('');
       }
     } finally {
@@ -854,6 +881,8 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
       category: prod.category,
       brand: prod.brand || '',
       price: prod.price,
+      dozenPrice: prod.dozenPrice ?? null,
+      casePrice: prod.casePrice ?? null,
       originalPrice: prod.originalPrice,
       soldCount: prod.soldCount,
       rating: prod.rating,
@@ -897,6 +926,8 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
       category: prod.category || categories[0]?.id || 'cosmetics',
       brand: prod.brand || '',
       price: prod.price != null ? String(Number(prod.price)) : '',
+      dozenPrice: prod.dozenPrice > 0 ? String(Number(prod.dozenPrice)) : '',
+      casePrice: prod.casePrice > 0 ? String(Number(prod.casePrice)) : '',
       currency: 'USD',
       stock: String(packQty),
       extraPieces: String(remPieces),
@@ -940,6 +971,8 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
     const totalStock = unit === 'piece' ? Math.round(rawQty) : Math.round(rawQty * perPack) + extra;
 
     const trimmedEditBrand = (editProdForm.brand || '').trim();
+    const editDozenUsd = parseOptionalUsd(editProdForm.dozenPrice, editProdForm.currency);
+    const editCaseUsd = parseOptionalUsd(editProdForm.casePrice, editProdForm.currency);
     setSavingEditProduct(true);
     try {
       await updateEncryptedProduct(editingProduct, {
@@ -948,6 +981,8 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
         category: editProdForm.category,
         brand: trimmedEditBrand,
         price: priceUSD,
+        dozenPrice: editDozenUsd,
+        casePrice: editCaseUsd,
         originalPrice: priceUSD,
         stock: totalStock,
         stockUnit: unit,
@@ -2143,7 +2178,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
                   <label className="block text-xs font-bold text-stone-600 mb-1">
-                    តម្លៃលក់ *
+                    តម្លៃលក់រាយ *
                   </label>
                   <div className="flex items-center rounded-xl border border-stone-300 bg-white overflow-hidden focus-within:border-[#FF5000]">
                     <input
@@ -2160,14 +2195,9 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                       value={priceCurrency}
                       onChange={(e) => {
                         const next = e.target.value;
-                        if (newProdPrice && !Number.isNaN(Number(newProdPrice))) {
-                          const cur = Number(newProdPrice);
-                          setNewProdPrice(
-                            next === 'KHR'
-                              ? String(Math.round(cur * EXCHANGE_RATE))
-                              : (cur / EXCHANGE_RATE).toFixed(2)
-                          );
-                        }
+                        setNewProdPrice((v) => convertCurrencyInput(v, next));
+                        setNewProdDozenPrice((v) => convertCurrencyInput(v, next));
+                        setNewProdCasePrice((v) => convertCurrencyInput(v, next));
                         setPriceCurrency(next);
                       }}
                       className="bg-stone-50 border-l border-stone-200 px-2 py-2 text-xs font-extrabold text-[#FF5000] focus:outline-none cursor-pointer shrink-0"
@@ -2214,6 +2244,51 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                       <option value="piece">រាយ</option>
                     </select>
                   </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-xs font-bold text-stone-600 mb-1">
+                    តម្លៃ ១ ឡូ ({priceCurrency === 'USD' ? '$' : '៛'})
+                  </label>
+                  <input
+                    type="number"
+                    step={priceCurrency === 'USD' ? '0.01' : '100'}
+                    min="0"
+                    value={newProdDozenPrice}
+                    onChange={(e) => setNewProdDozenPrice(e.target.value)}
+                    placeholder="តម្លៃបោះដុំ ឡូ"
+                    className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm focus:outline-none focus:border-[#FF5000]"
+                  />
+                  {newProdDozenPrice && Number(newProdDozenPrice) > 0 && (
+                    <div className="text-[11px] text-stone-500 mt-1 font-semibold">
+                      {priceCurrency === 'USD'
+                        ? `≈ ${formatKHR(Number(newProdDozenPrice))}`
+                        : `≈ ${formatUSD(Number(newProdDozenPrice) / EXCHANGE_RATE)}`}
+                    </div>
+                  )}
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-stone-600 mb-1">
+                    តម្លៃ ១ កេស ({priceCurrency === 'USD' ? '$' : '៛'})
+                  </label>
+                  <input
+                    type="number"
+                    step={priceCurrency === 'USD' ? '0.01' : '100'}
+                    min="0"
+                    value={newProdCasePrice}
+                    onChange={(e) => setNewProdCasePrice(e.target.value)}
+                    placeholder="តម្លៃបោះដុំ កេស"
+                    className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm focus:outline-none focus:border-[#FF5000]"
+                  />
+                  {newProdCasePrice && Number(newProdCasePrice) > 0 && (
+                    <div className="text-[11px] text-stone-500 mt-1 font-semibold">
+                      {priceCurrency === 'USD'
+                        ? `≈ ${formatKHR(Number(newProdCasePrice))}`
+                        : `≈ ${formatUSD(Number(newProdCasePrice) / EXCHANGE_RATE)}`}
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -2480,11 +2555,21 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                           </div>
                           <div className="text-xs text-stone-500 mt-0.5 flex flex-wrap items-center gap-2">
                             <span className="font-extrabold text-[#FF5000]">
-                              {formatUSD(prod.price)}
+                              {formatUSD(prod.price)} / រាយ
                             </span>
                             <span className="font-semibold text-stone-600">
                               ({formatKHR(prod.price)})
                             </span>
+                            {prod.dozenPrice > 0 && (
+                              <span className="text-amber-700 font-bold">
+                                · ឡូ {formatUSD(prod.dozenPrice)}
+                              </span>
+                            )}
+                            {prod.casePrice > 0 && (
+                              <span className="text-emerald-700 font-bold">
+                                · កេស {formatUSD(prod.casePrice)}
+                              </span>
+                            )}
                             <span>· លក់បាន: {prod.soldCount || 0}</span>
                           </div>
                           {prod.stockUnit && prod.stockUnit !== 'piece' && (prod.unitsPerPack || 1) > 1 && (
@@ -3175,7 +3260,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-stone-600 mb-1">
-                    តម្លៃលក់ *
+                    តម្លៃលក់រាយ *
                   </label>
                   <div className="flex items-center rounded-xl border border-stone-300 bg-white overflow-hidden focus-within:border-[#FF5000]">
                     <input
@@ -3196,17 +3281,13 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                       value={editProdForm.currency}
                       onChange={(e) => {
                         const next = e.target.value;
-                        setEditProdForm((prev) => {
-                          let nextPrice = prev.price;
-                          if (prev.price && !Number.isNaN(Number(prev.price))) {
-                            const cur = Number(prev.price);
-                            nextPrice =
-                              next === 'KHR'
-                                ? String(Math.round(cur * EXCHANGE_RATE))
-                                : (cur / EXCHANGE_RATE).toFixed(2);
-                          }
-                          return { ...prev, currency: next, price: nextPrice };
-                        });
+                        setEditProdForm((prev) => ({
+                          ...prev,
+                          currency: next,
+                          price: convertCurrencyInput(prev.price, next),
+                          dozenPrice: convertCurrencyInput(prev.dozenPrice, next),
+                          casePrice: convertCurrencyInput(prev.casePrice, next),
+                        }));
                       }}
                       className="bg-stone-50 border-l border-stone-200 px-2 py-2 text-xs font-extrabold text-[#FF5000] focus:outline-none cursor-pointer shrink-0"
                     >
@@ -3262,6 +3343,61 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                       </select>
                     )}
                   </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-stone-600 mb-1">
+                    តម្លៃ ១ ឡូ ({editProdForm.currency === 'USD' ? '$' : '៛'})
+                  </label>
+                  <input
+                    type="number"
+                    step={editProdForm.currency === 'USD' ? '0.01' : '100'}
+                    min="0"
+                    value={editProdForm.dozenPrice}
+                    onChange={(e) =>
+                      setEditProdForm((prev) => ({
+                        ...prev,
+                        dozenPrice: e.target.value,
+                      }))
+                    }
+                    placeholder="តម្លៃបោះដុំ ១ ឡូ"
+                    className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm focus:outline-none focus:border-[#FF5000]"
+                  />
+                  {editProdForm.dozenPrice && Number(editProdForm.dozenPrice) > 0 && (
+                    <div className="text-[11px] text-stone-500 mt-1 font-semibold">
+                      {editProdForm.currency === 'USD'
+                        ? `≈ ${formatKHR(Number(editProdForm.dozenPrice))}`
+                        : `≈ ${formatUSD(Number(editProdForm.dozenPrice) / EXCHANGE_RATE)}`}
+                    </div>
+                  )}
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-stone-600 mb-1">
+                    តម្លៃ ១ កេស ({editProdForm.currency === 'USD' ? '$' : '៛'})
+                  </label>
+                  <input
+                    type="number"
+                    step={editProdForm.currency === 'USD' ? '0.01' : '100'}
+                    min="0"
+                    value={editProdForm.casePrice}
+                    onChange={(e) =>
+                      setEditProdForm((prev) => ({
+                        ...prev,
+                        casePrice: e.target.value,
+                      }))
+                    }
+                    placeholder="តម្លៃបោះដុំ ១ កេស"
+                    className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm focus:outline-none focus:border-[#FF5000]"
+                  />
+                  {editProdForm.casePrice && Number(editProdForm.casePrice) > 0 && (
+                    <div className="text-[11px] text-stone-500 mt-1 font-semibold">
+                      {editProdForm.currency === 'USD'
+                        ? `≈ ${formatKHR(Number(editProdForm.casePrice))}`
+                        : `≈ ${formatUSD(Number(editProdForm.casePrice) / EXCHANGE_RATE)}`}
+                    </div>
+                  )}
                 </div>
               </div>
 

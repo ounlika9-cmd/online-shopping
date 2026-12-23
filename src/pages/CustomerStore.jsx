@@ -93,6 +93,7 @@ function getBuyerStockStatus(stock) {
 
 function getBuyUnitOptions(product) {
   if (!product) return [];
+  const basePrice = Number(product.price || 0);
   const dozenSize =
     product.stockUnit === 'dozen' && Number(product.unitsPerPack) > 1
       ? Number(product.unitsPerPack)
@@ -101,10 +102,34 @@ function getBuyUnitOptions(product) {
     product.stockUnit === 'case' && Number(product.unitsPerPack) > 1
       ? Number(product.unitsPerPack)
       : 24;
+  const customDozen = Number(product.dozenPrice) > 0 ? Number(product.dozenPrice) : null;
+  const customCase = Number(product.casePrice) > 0 ? Number(product.casePrice) : null;
+
   return [
-    { key: 'piece', label: 'រាយ', subLabel: '១ រាយ', multiplier: 1 },
-    { key: 'dozen', label: 'ឡូ', subLabel: `${dozenSize} រាយ`, multiplier: dozenSize },
-    { key: 'case', label: 'កេស', subLabel: `${caseSize} រាយ`, multiplier: caseSize },
+    {
+      key: 'piece',
+      label: 'រាយ',
+      subLabel: '១ រាយ',
+      multiplier: 1,
+      unitPrice: basePrice,
+      isCustomPrice: false,
+    },
+    {
+      key: 'dozen',
+      label: 'ឡូ',
+      subLabel: `${dozenSize} រាយ`,
+      multiplier: dozenSize,
+      unitPrice: customDozen ?? Number((basePrice * dozenSize).toFixed(2)),
+      isCustomPrice: customDozen !== null,
+    },
+    {
+      key: 'case',
+      label: 'កេស',
+      subLabel: `${caseSize} រាយ`,
+      multiplier: caseSize,
+      unitPrice: customCase ?? Number((basePrice * caseSize).toFixed(2)),
+      isCustomPrice: customCase !== null,
+    },
   ];
 }
 
@@ -504,7 +529,9 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
 
   const addToCart = (product, variant, qty = 1, buyUnitOpt = null) => {
     const multiplier = buyUnitOpt?.multiplier || 1;
-    const unitPrice = Number((product.price * multiplier).toFixed(4));
+    const unitPrice = buyUnitOpt?.unitPrice != null
+      ? Number(buyUnitOpt.unitPrice)
+      : Number(product.price || 0);
     const chosenVariant = buyUnitOpt
       ? buyUnitOpt.key === 'piece'
         ? variant && variant !== 'ស្តង់ដារ'
@@ -639,6 +666,8 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
           category: prod.category,
           brand: prod.brand || '',
           price: prod.price,
+          dozenPrice: prod.dozenPrice ?? null,
+          casePrice: prod.casePrice ?? null,
           originalPrice: prod.originalPrice,
           soldCount: (prod.soldCount || 0) + qty,
           rating: prod.rating,
@@ -1102,7 +1131,7 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
                       buyUnits.find((u) => u.key === selectedBuyUnit) ||
                       buyUnits[0];
                     const activeUnitPrice =
-                      activeProduct.price * (currentOpt?.multiplier || 1);
+                      currentOpt?.unitPrice ?? Number(activeProduct.price || 0);
                     const totalModalPrice = activeUnitPrice * modalQty;
                     const stockStatus = getBuyerStockStatus(activeProduct.stock);
                     const hasVariants =
@@ -1175,6 +1204,15 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
                                   >
                                     {notEnough ? 'ស្តុកមិនគ្រប់' : opt.subLabel}
                                   </div>
+                                  {!notEnough && (
+                                    <div
+                                      className={`text-[11px] font-extrabold mt-0.5 ${
+                                        active ? 'text-amber-200' : 'text-[#FF5000]'
+                                      }`}
+                                    >
+                                      {formatUSD(opt.unitPrice)}
+                                    </div>
+                                  )}
                                 </button>
                               );
                             })}
