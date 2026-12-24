@@ -8,7 +8,7 @@
       "destination": "/api/index.js"
     },
     {
-      "source": "/((?!api/|assets/|images/|favicon\\.ico).*)",
+      "source": "/((?!api/|assets/|images/|logos/|sw\\.js|manifest\\.json|app-logo\\.png|favicon\\.ico).*)",
       "destination": "/index.html"
     }
   ]
