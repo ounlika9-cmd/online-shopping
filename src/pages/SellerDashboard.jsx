@@ -673,7 +673,10 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
   };
 
   const selectedOrder = useMemo(
-    () => orders.find((o) => o.id === selectedOrderId) || orders[0] || null,
+    () =>
+      selectedOrderId
+        ? orders.find((o) => o.id === selectedOrderId) || null
+        : null,
     [orders, selectedOrderId]
   );
 
@@ -1673,8 +1676,8 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
         style={{ backgroundColor: 'var(--brand-seller-header)' }}
         className="no-print sticky top-0 z-30 text-white shadow-md border-b border-black/20"
       >
-        <div className="max-w-7xl mx-auto px-4 py-2.5 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
+        <div className="max-w-7xl mx-auto px-3 sm:px-4 py-2.5 flex items-center justify-between gap-2 sm:gap-3">
+          <div className="flex items-center gap-2 flex-1 min-w-0 overflow-hidden">
             <KhmerLogo
               title={shopProfile.name || session.slug}
               subtitle={`ID: ${session.slug}`}
@@ -1682,7 +1685,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
               logoPresetId={shopProfile.logoPresetId || ''}
             />
             <span
-              className={`hidden md:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-bold border ${
+              className={`hidden md:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-bold border shrink-0 ${
                 sseConnected
                   ? 'bg-emerald-950/70 text-emerald-300 border-emerald-700/60'
                   : 'bg-amber-950/70 text-amber-300 border-amber-700/60'
@@ -1693,9 +1696,9 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
             </span>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             {/* Quick 6-Theme Switcher */}
-            <div className="relative">
+            <div>
               <button
                 type="button"
                 onClick={() => {
@@ -1710,72 +1713,81 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
               </button>
 
               {themeMenuOpen && (
-                <div className="absolute right-0 mt-2 w-[calc(100vw-2rem)] sm:w-80 bg-white text-stone-900 rounded-2xl shadow-2xl border border-stone-200 overflow-hidden z-50">
-                  <div className="px-4 py-3 bg-stone-50 border-b border-stone-200 flex items-center justify-between">
-                    <span className="font-extrabold text-xs sm:text-sm flex items-center gap-1.5">
-                      <Palette className="w-4 h-4 text-[var(--brand-primary)]" />
-                      ជម្រើសពណ៌អេប (៦ ជម្រើស)
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setThemeMenuOpen(false)}
-                      className="text-stone-400 hover:text-stone-700 cursor-pointer"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
-                  </div>
-                  <div className="p-2.5 space-y-1.5 max-h-80 overflow-y-auto">
-                    {APP_THEMES.map((theme) => {
-                      const selected = activeTheme.id === theme.id;
-                      return (
-                        <button
-                          key={theme.id}
-                          type="button"
-                          onClick={() => handleSelectTheme(theme.id)}
-                          className={`w-full text-left p-2.5 rounded-xl border transition flex items-center justify-between gap-2.5 cursor-pointer ${
-                            selected
-                              ? 'border-[var(--brand-primary)] bg-amber-50/70 shadow-xs'
-                              : 'border-stone-200 hover:border-stone-300 bg-white'
-                          }`}
-                        >
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-1.5">
-                              <span className="text-xs font-extrabold text-stone-900 truncate">
-                                {theme.name}
-                              </span>
-                              {theme.isKhmerStyle && (
-                                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 text-[9px] font-extrabold shrink-0">
-                                  <Crown className="w-2.5 h-2.5" />
-                                  ខ្មែរ
+                <>
+                  <div
+                    className="fixed inset-0 bg-black/35 z-40"
+                    onClick={() => setThemeMenuOpen(false)}
+                  />
+                  <div className="fixed inset-x-3 top-16 sm:left-auto sm:right-6 sm:w-96 bg-white text-stone-900 rounded-2xl shadow-2xl border border-stone-200 overflow-hidden z-50">
+                    <div className="px-4 py-3 bg-stone-50 border-b border-stone-200 flex items-center justify-between">
+                      <span className="font-extrabold text-xs sm:text-sm flex items-center gap-1.5">
+                        <Palette className="w-4 h-4 text-[var(--brand-primary)]" />
+                        ជម្រើសពណ៌អេប (៦ ជម្រើស)
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setThemeMenuOpen(false)}
+                        className="p-1 rounded-lg text-stone-400 hover:text-stone-700 hover:bg-stone-200/60 cursor-pointer"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                    <div className="p-2.5 space-y-1.5 max-h-[70vh] overflow-y-auto">
+                      {APP_THEMES.map((theme) => {
+                        const selected = activeTheme.id === theme.id;
+                        return (
+                          <button
+                            key={theme.id}
+                            type="button"
+                            onClick={() => handleSelectTheme(theme.id)}
+                            className={`w-full text-left p-2.5 rounded-xl border transition flex items-center justify-between gap-2.5 cursor-pointer ${
+                              selected
+                                ? 'border-[var(--brand-primary)] bg-amber-50/70 shadow-xs'
+                                : 'border-stone-200 hover:border-stone-300 bg-white'
+                            }`}
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-1.5">
+                                <span className="text-xs font-extrabold text-stone-900 truncate">
+                                  {theme.name}
                                 </span>
-                              )}
+                                {theme.isKhmerStyle && (
+                                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 text-[9px] font-extrabold shrink-0">
+                                    <Crown className="w-2.5 h-2.5" />
+                                    ខ្មែរ
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-[10px] text-stone-500 truncate mt-0.5">
+                                {theme.subtitle}
+                              </div>
                             </div>
-                            <div className="text-[10px] text-stone-500 truncate mt-0.5">
-                              {theme.subtitle}
+                            <div className="flex items-center -space-x-1 shrink-0">
+                              {theme.swatches.map((hex, i) => (
+                                <span
+                                  key={i}
+                                  style={{ backgroundColor: hex }}
+                                  className="w-4 h-4 rounded-full border border-white shadow-xs"
+                                />
+                              ))}
                             </div>
-                          </div>
-                          <div className="flex items-center -space-x-1 shrink-0">
-                            {theme.swatches.map((hex, i) => (
-                              <span
-                                key={i}
-                                style={{ backgroundColor: hex }}
-                                className="w-4 h-4 rounded-full border border-white shadow-xs"
-                              />
-                            ))}
-                          </div>
-                        </button>
-                      );
-                    })}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
-                </div>
+                </>
               )}
             </div>
 
             {/* Ringing Notification Bell + Sound Settings */}
-            <div className="relative">
+            <div>
               <button
                 type="button"
-                onClick={() => setBellPopupOpen((v) => !v)}
+                onClick={() => {
+                  setBellPopupOpen((v) => !v);
+                  setThemeMenuOpen(false);
+                }}
                 className={`relative p-2 rounded-xl border transition cursor-pointer ${
                   unreadCount > 0
                     ? 'bg-[var(--brand-primary)] text-white border-orange-400 shadow-lg shadow-orange-600/30'
@@ -1799,7 +1811,12 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
               </button>
 
               {bellPopupOpen && (
-                <div className="absolute right-0 mt-2 w-[calc(100vw-2rem)] sm:w-80 bg-white text-stone-900 rounded-2xl shadow-2xl border border-stone-200 overflow-hidden z-50">
+                <>
+                  <div
+                    className="fixed inset-0 bg-black/35 z-40"
+                    onClick={() => setBellPopupOpen(false)}
+                  />
+                  <div className="fixed inset-x-3 top-16 sm:left-auto sm:right-6 sm:w-80 bg-white text-stone-900 rounded-2xl shadow-2xl border border-stone-200 overflow-hidden z-50">
                   <div className="px-4 py-3 bg-stone-50 border-b border-stone-200 flex items-center justify-between">
                     <span className="font-extrabold text-sm">
                       ដំណឹង ({unreadCount} ថ្មី)
@@ -1867,6 +1884,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                     ))}
                   </div>
                 </div>
+                </>
               )}
             </div>
 
@@ -2065,7 +2083,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
 
         {/* Clean 4-Tab Workspace Navigation */}
         <section className="no-print flex flex-wrap items-center justify-between gap-3">
-          <div className="inline-flex flex-wrap bg-white p-1 rounded-2xl border border-stone-200 shadow-xs gap-1">
+          <div className="grid grid-cols-2 sm:inline-flex w-full sm:w-auto bg-white p-1 rounded-2xl border border-stone-200 shadow-xs gap-1">
             <button
               type="button"
               onClick={() => setActiveTab('invoices')}
@@ -2241,13 +2259,13 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
             >
               {selectedOrder ? (
                 <>
-                  <div className="no-print flex items-center justify-between gap-2 bg-white rounded-2xl px-4 py-2.5 border border-stone-200 shadow-xs">
+                  <div className="no-print flex items-center justify-between gap-2 bg-white rounded-2xl p-2.5 sm:px-4 sm:py-2.5 border border-stone-200 shadow-xs">
                     <button
                       type="button"
                       onClick={() => setSelectedOrderId(null)}
-                      className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[var(--brand-primary)] hover:underline cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-xs font-extrabold text-[var(--brand-primary)] cursor-pointer shrink-0"
                     >
-                      ← ត្រឡប់ទៅបញ្ជីឈ្មោះអ្នកកម្មង់
+                      ← ត្រឡប់ទៅបញ្ជីឈ្មោះ
                     </button>
                     <span className="text-xs font-bold text-stone-600 truncate">
                       អតិថិជន៖ <strong className="text-stone-900">{selectedOrder.customer?.name}</strong>

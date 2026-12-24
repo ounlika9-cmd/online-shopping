@@ -11,7 +11,7 @@ export function KhmerLogo({
   const resolvedImg = logoUrl || preset?.src || '';
 
   return (
-    <div className="flex items-center gap-2.5 select-none">
+    <div className="flex items-center gap-2.5 select-none min-w-0 w-full">
       {resolvedImg ? (
         <img
           src={resolvedImg}
