@@ -2369,26 +2369,12 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
           </div>
         </section>
 
-        {/* Clean 4-Card KPI Strip */}
-        <section className="no-print grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+        {/* Clean 3-Card KPI Strip */}
+        <section className="no-print grid grid-cols-3 gap-2 sm:gap-2.5">
           <button
             type="button"
             onClick={() => setActiveTab('invoices')}
-            className="bg-white hover:border-[var(--brand-soft-border)] rounded-2xl px-3.5 py-2.5 border border-stone-200 shadow-xs text-left transition cursor-pointer"
-          >
-            <div className="text-[11px] font-bold text-stone-500 flex items-center justify-between">
-              <span>វិក្កយបត្រ</span>
-              <FileText className="w-3.5 h-3.5 text-[var(--brand-primary)]" />
-            </div>
-            <div className="text-lg font-extrabold text-stone-900 mt-0.5">
-              {orders.length}
-            </div>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('invoices')}
-            className={`rounded-2xl px-3.5 py-2.5 border shadow-xs text-left transition cursor-pointer ${
+            className={`rounded-2xl px-3 sm:px-3.5 py-2.5 border shadow-xs text-left transition cursor-pointer ${
               unreadCount > 0
                 ? 'bg-[var(--brand-soft)] border-[var(--brand-primary)]'
                 : 'bg-white border-stone-200 hover:border-[var(--brand-soft-border)]'
