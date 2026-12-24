@@ -28,6 +28,7 @@ import {
   Lock,
   Package,
   User,
+  Tag,
 } from 'lucide-react';
 import { KhmerLogo } from '../components/KhmerLogo';
 import { InvoiceView } from '../components/InvoiceView';
@@ -95,8 +96,16 @@ function getBuyerStockStatus(stock) {
   };
 }
 
+function getDiscountedPrice(amount, discountPercent) {
+  const base = Number(amount || 0);
+  const pct = Math.min(95, Math.max(0, Number(discountPercent || 0)));
+  if (pct <= 0) return base;
+  return Number((base * (1 - pct / 100)).toFixed(2));
+}
+
 function getBuyUnitOptions(product) {
   if (!product) return [];
+  const pct = Math.min(95, Math.max(0, Number(product.discountPercent || 0)));
   const basePrice = Number(product.price || 0);
   const dozenSize =
     product.stockUnit === 'dozen' && Number(product.unitsPerPack) > 1
@@ -108,6 +117,8 @@ function getBuyUnitOptions(product) {
       : 24;
   const customDozen = Number(product.dozenPrice) > 0 ? Number(product.dozenPrice) : null;
   const customCase = Number(product.casePrice) > 0 ? Number(product.casePrice) : null;
+  const rawDozen = customDozen ?? Number((basePrice * dozenSize).toFixed(2));
+  const rawCase = customCase ?? Number((basePrice * caseSize).toFixed(2));
 
   return [
     {
@@ -115,7 +126,9 @@ function getBuyUnitOptions(product) {
       label: 'រាយ',
       subLabel: '១ រាយ',
       multiplier: 1,
-      unitPrice: basePrice,
+      originalUnitPrice: basePrice,
+      unitPrice: getDiscountedPrice(basePrice, pct),
+      discountPercent: pct,
       isCustomPrice: false,
     },
     {
@@ -123,7 +136,9 @@ function getBuyUnitOptions(product) {
       label: 'ឡូ',
       subLabel: `${dozenSize} រាយ`,
       multiplier: dozenSize,
-      unitPrice: customDozen ?? Number((basePrice * dozenSize).toFixed(2)),
+      originalUnitPrice: rawDozen,
+      unitPrice: getDiscountedPrice(rawDozen, pct),
+      discountPercent: pct,
       isCustomPrice: customDozen !== null,
     },
     {
@@ -131,7 +146,9 @@ function getBuyUnitOptions(product) {
       label: 'កេស',
       subLabel: `${caseSize} រាយ`,
       multiplier: caseSize,
-      unitPrice: customCase ?? Number((basePrice * caseSize).toFixed(2)),
+      originalUnitPrice: rawCase,
+      unitPrice: getDiscountedPrice(rawCase, pct),
+      discountPercent: pct,
       isCustomPrice: customCase !== null,
     },
   ];
@@ -263,6 +280,7 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
   const [accessError, setAccessError] = useState('');
 
   const [selectedBrand, setSelectedBrand] = useState('all');
+  const [discountOnly, setDiscountOnly] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
 
   const cartStorageKey = `pkk_e2ee_cart_${shopSlug || 'default'}`;
@@ -671,9 +689,28 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
     return list;
   }, [shopProfile?.brands, products]);
 
+  const discountedProducts = useMemo(
+    () => products.filter((p) => Number(p.discountPercent || 0) > 0),
+    [products]
+  );
+
+  const discountBannerText = useMemo(() => {
+    if (discountedProducts.length === 0) return '';
+    const pcts = [
+      ...new Set(discountedProducts.map((p) => Number(p.discountPercent || 0))),
+    ].sort((a, b) => a - b);
+    if (pcts.length === 1) {
+      return `តម្លៃពិសេសបញ្ចុះ ${pcts[0]}%`;
+    }
+    return `តម្លៃពិសេសបញ្ចុះរហូតដល់ ${pcts[pcts.length - 1]}%`;
+  }, [discountedProducts]);
+
   const filteredProducts = useMemo(() => {
     return products.filter((p) => {
       if (selectedBrand !== 'all' && (p.brand || '').trim() !== selectedBrand) {
+        return false;
+      }
+      if (discountOnly && Number(p.discountPercent || 0) <= 0) {
         return false;
       }
       if (searchQuery.trim()) {
@@ -686,7 +723,7 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
       }
       return true;
     });
-  }, [products, selectedBrand, searchQuery]);
+  }, [products, selectedBrand, discountOnly, searchQuery]);
 
   const cartCount = useMemo(
     () => cart.reduce((sum, item) => sum + item.quantity, 0),
@@ -1000,6 +1037,7 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
           price: prod.price,
           dozenPrice: prod.dozenPrice ?? null,
           casePrice: prod.casePrice ?? null,
+          discountPercent: Number(prod.discountPercent || 0),
           originalPrice: prod.originalPrice,
           soldCount: (prod.soldCount || 0) + qty,
           rating: prod.rating,
@@ -1525,6 +1563,38 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
           </div>
         </section>
 
+        {/* Shop Discount Promo Banner */}
+        {discountedProducts.length > 0 && (
+          <section className="rounded-2xl bg-gradient-to-r from-rose-600 via-red-600 to-amber-500 text-white px-4 py-3 shadow-md flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-white/20 flex items-center justify-center shrink-0">
+                <Tag className="w-5 h-5" />
+              </div>
+              <div>
+                <div className="text-sm sm:text-base font-extrabold">
+                  {discountBannerText}
+                </div>
+                <div className="text-xs text-white/90">
+                  មានទំនិញចំនួន {discountedProducts.length} មុខកំពុងលក់បញ្ចុះតម្លៃពិសេស!
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setDiscountOnly((v) => !v)}
+              className={`px-3.5 py-2 rounded-xl text-xs font-extrabold transition cursor-pointer ${
+                discountOnly
+                  ? 'bg-stone-900 text-amber-300 shadow'
+                  : 'bg-white text-rose-700 hover:bg-amber-50 shadow-xs'
+              }`}
+            >
+              {discountOnly
+                ? '✓ បង្ហាញទំនិញទាំងអស់វិញ'
+                : `មើលទំនិញបញ្ចុះតម្លៃ (${discountedProducts.length}) →`}
+            </button>
+          </section>
+        )}
+
         {/* Seller Brand / List Filter */}
         {brandList.length > 0 && (
           <section className="flex items-center gap-2 overflow-x-auto pb-1">
@@ -1617,6 +1687,11 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
                         {product.brand}
                       </span>
                     )}
+                    {Number(product.discountPercent || 0) > 0 && (
+                      <span className="absolute top-2 right-2 px-2 py-0.5 rounded-full bg-gradient-to-r from-rose-600 to-red-500 text-white text-[10px] font-extrabold shadow">
+                        តម្លៃពិសេសបញ្ចុះ {Number(product.discountPercent)}%
+                      </span>
+                    )}
                     {product.stock <= 0 && (
                       <span className="absolute inset-0 bg-black/50 text-white font-extrabold text-sm flex items-center justify-center">
                         អស់ស្តុក
@@ -1651,12 +1726,34 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
 
                       <div className="mt-1.5 flex items-baseline justify-between gap-1">
                         <div>
-                          <span className="text-lg font-extrabold text-[var(--brand-primary)]">
-                            {formatUSD(product.price)}
-                          </span>
-                          <div className="text-[11px] font-semibold text-stone-500">
-                            ≈ {formatKHR(product.price)}
-                          </div>
+                          {Number(product.discountPercent || 0) > 0 ? (() => {
+                            const discPct = Number(product.discountPercent);
+                            const salePrice = getDiscountedPrice(product.price, discPct);
+                            return (
+                              <>
+                                <div className="flex items-baseline gap-1.5 flex-wrap">
+                                  <span className="text-lg font-extrabold text-rose-600">
+                                    {formatUSD(salePrice)}
+                                  </span>
+                                  <span className="text-xs line-through text-stone-400 font-semibold">
+                                    {formatUSD(product.price)}
+                                  </span>
+                                </div>
+                                <div className="text-[11px] font-semibold text-stone-500">
+                                  ≈ {formatKHR(salePrice)}
+                                </div>
+                              </>
+                            );
+                          })() : (
+                            <>
+                              <span className="text-lg font-extrabold text-[var(--brand-primary)]">
+                                {formatUSD(product.price)}
+                              </span>
+                              <div className="text-[11px] font-semibold text-stone-500">
+                                ≈ {formatKHR(product.price)}
+                              </div>
+                            </>
+                          )}
                         </div>
 
                         <button
@@ -1760,10 +1857,32 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
                     return (
                       <>
                         <div className="mt-4 bg-[var(--brand-soft)] rounded-2xl p-3 border border-[var(--brand-soft-border)]">
+                          {Number(activeProduct.discountPercent || 0) > 0 && (
+                            <div className="mb-1.5 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-rose-600 text-white text-[11px] font-extrabold shadow-xs">
+                              <Tag className="w-3 h-3" />
+                              <span>
+                                តម្លៃពិសេសបញ្ចុះ {Number(activeProduct.discountPercent)}%
+                              </span>
+                            </div>
+                          )}
                           <div className="flex items-baseline justify-between gap-2">
-                            <div className="text-2xl font-extrabold text-[var(--brand-primary)]">
-                              {formatUSD(activeUnitPrice)}
-                              <span className="text-xs font-bold text-stone-500 ml-1">
+                            <div className="flex items-baseline gap-2 flex-wrap">
+                              <span
+                                className={`text-2xl font-extrabold ${
+                                  Number(activeProduct.discountPercent || 0) > 0
+                                    ? 'text-rose-600'
+                                    : 'text-[var(--brand-primary)]'
+                                }`}
+                              >
+                                {formatUSD(activeUnitPrice)}
+                              </span>
+                              {Number(activeProduct.discountPercent || 0) > 0 &&
+                                currentOpt?.originalUnitPrice > activeUnitPrice && (
+                                  <span className="text-sm line-through text-stone-400 font-bold">
+                                    {formatUSD(currentOpt.originalUnitPrice)}
+                                  </span>
+                                )}
+                              <span className="text-xs font-bold text-stone-500">
                                 / {currentOpt.label}
                               </span>
                             </div>
