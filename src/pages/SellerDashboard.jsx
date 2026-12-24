@@ -38,6 +38,7 @@ import {
   Palette,
   Crown,
   Tag,
+  Calendar,
 } from 'lucide-react';
 import { KhmerLogo } from '../components/KhmerLogo';
 import { InvoiceView } from '../components/InvoiceView';
@@ -159,9 +160,11 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
   const [storageMode, setStorageMode] = useState('');
   const [unreadCount, setUnreadCount] = useState(0);
   const [selectedOrderId, setSelectedOrderId] = useState(null);
-  const [activeTab, setActiveTab] = useState('invoices'); // 'invoices' | 'products' | 'delivery' | 'settings'
+  const [activeTab, setActiveTab] = useState('invoices'); // 'invoices' | 'products' | 'delivery' | 'settings' | 'revenue'
   const [productSubTab, setProductSubTab] = useState('choose'); // 'choose' | 'add' | 'list'
   const [productAddedNotice, setProductAddedNotice] = useState('');
+  const [revenueSearch, setRevenueSearch] = useState('');
+  const [revenueDateFilter, setRevenueDateFilter] = useState('');
 
   const [soundEnabled, setSoundEnabled] = useState(true);
   const soundEnabledRef = useRef(true);
@@ -775,6 +778,110 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
         .reduce((sum, o) => sum + Number(o.grandTotal || 0), 0),
     [orders]
   );
+
+  const revenueReport = useMemo(() => {
+    const validOrders = orders.filter((o) => o.status !== 'cancelled');
+    const toDateKey = (iso) => {
+      const d = new Date(iso);
+      if (Number.isNaN(d.getTime())) return '';
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
+        d.getDate()
+      ).padStart(2, '0')}`;
+    };
+
+    const filteredValidOrders = validOrders.filter((o) => {
+      if (revenueDateFilter && toDateKey(o.createdAt) !== revenueDateFilter) {
+        return false;
+      }
+      if (revenueSearch.trim()) {
+        const q = revenueSearch.trim().toLowerCase();
+        const matchOrder =
+          (o.invoiceNumber || '').toLowerCase().includes(q) ||
+          (o.customer?.name || '').toLowerCase().includes(q) ||
+          (o.items || []).some((it) =>
+            (it.title || '').toLowerCase().includes(q)
+          );
+        if (!matchOrder) return false;
+      }
+      return true;
+    });
+
+    const productMap = new Map();
+    const saleLines = [];
+    let itemSubtotalSum = 0;
+    let deliveryFeeSum = 0;
+    let grandTotalSum = 0;
+
+    for (const ord of filteredValidOrders) {
+      itemSubtotalSum += Number(ord.subtotal || 0);
+      deliveryFeeSum += Number(ord.deliveryFee || 0);
+      grandTotalSum += Number(ord.grandTotal || 0);
+
+      for (const it of ord.items || []) {
+        const qty = Number(it.quantity || 0);
+        const lineTotal =
+          it.lineTotal != null
+            ? Number(it.lineTotal)
+            : Number((Number(it.unitPrice || 0) * qty).toFixed(2));
+        const key = it.productId || it.title || 'unknown';
+        const existing = productMap.get(key) || {
+          key,
+          title: it.title || 'ទំនិញ',
+          image: it.image || '',
+          totalQty: 0,
+          totalRevenue: 0,
+          orderCount: 0,
+          dates: [],
+        };
+        existing.totalQty += qty;
+        existing.totalRevenue = Number(
+          (existing.totalRevenue + lineTotal).toFixed(2)
+        );
+        existing.orderCount += 1;
+        existing.dates.push({
+          orderId: ord.id,
+          invoiceNumber: ord.invoiceNumber,
+          createdAt: ord.createdAt,
+          customerName: ord.customer?.name || 'អតិថិជន',
+          variant: it.variant || '',
+          qty,
+          lineTotal,
+        });
+        if (!existing.image && it.image) existing.image = it.image;
+        productMap.set(key, existing);
+
+        saleLines.push({
+          id: `${ord.id}-${key}-${it.variant || ''}-${saleLines.length}`,
+          orderId: ord.id,
+          invoiceNumber: ord.invoiceNumber,
+          createdAt: ord.createdAt,
+          customerName: ord.customer?.name || 'អតិថិជន',
+          customerPhone: ord.customer?.phone || '',
+          status: ord.status,
+          productTitle: it.title || 'ទំនិញ',
+          variant: it.variant || '',
+          image: it.image || '',
+          qty,
+          unitPrice: Number(it.unitPrice || 0),
+          lineTotal,
+        });
+      }
+    }
+
+    const byProduct = [...productMap.values()].sort(
+      (a, b) => b.totalRevenue - a.totalRevenue
+    );
+
+    return {
+      orderCount: filteredValidOrders.length,
+      itemSubtotalSum: Number(itemSubtotalSum.toFixed(2)),
+      deliveryFeeSum: Number(deliveryFeeSum.toFixed(2)),
+      grandTotalSum: Number(grandTotalSum.toFixed(2)),
+      byProduct,
+      saleLines,
+      todayKey: toDateKey(new Date().toISOString()),
+    };
+  }, [orders, revenueSearch, revenueDateFilter]);
 
   const activeDeliveries = useMemo(
     () =>
@@ -2302,15 +2409,28 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
             </div>
           </button>
 
-          <div className="bg-white rounded-2xl px-3.5 py-2.5 border border-stone-200 shadow-xs">
+          <button
+            type="button"
+            onClick={() => setActiveTab('revenue')}
+            className={`rounded-2xl px-3.5 py-2.5 border shadow-xs text-left transition cursor-pointer ${
+              activeTab === 'revenue'
+                ? 'bg-emerald-50 border-emerald-500 ring-1 ring-emerald-400/40'
+                : 'bg-white border-stone-200 hover:border-emerald-400'
+            }`}
+          >
             <div className="text-[11px] font-bold text-stone-500 flex items-center justify-between">
               <span>ចំណូល</span>
               <DollarSign className="w-3.5 h-3.5 text-emerald-600" />
             </div>
-            <div className="text-lg font-extrabold text-emerald-600 mt-0.5">
-              {formatUSD(totalRevenue)}
+            <div className="flex items-baseline justify-between gap-1 mt-0.5">
+              <div className="text-lg font-extrabold text-emerald-600">
+                {formatUSD(totalRevenue)}
+              </div>
+              <span className="text-[10px] font-bold text-emerald-700/80">
+                មើលលម្អិត →
+              </span>
             </div>
-          </div>
+          </button>
 
           <button
             type="button"
@@ -3772,6 +3892,294 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                 {savingDeliveryCfg ? 'កំពុងរក្សាទុក...' : 'រក្សាទុកការកំណត់ដឹកជញ្ជូន'}
               </button>
             </form>
+          </section>
+        )}
+
+        {/* Revenue Detail Tab (clicked from ចំណូល KPI button) */}
+        {activeTab === 'revenue' && (
+          <section className="space-y-4">
+            <div className="bg-white rounded-2xl p-4 sm:p-5 border border-stone-200 shadow-xs space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 border border-emerald-200 flex items-center justify-center shrink-0">
+                    <DollarSign className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h2 className="text-base font-extrabold text-stone-900">
+                      របាយការណ៍ចំណូលពីផលិតផល & កាលបរិច្ឆេទកម្មង់ទិញ
+                    </h2>
+                    <p className="text-xs text-stone-500">
+                      បង្ហាញចំណូលលក់បានតាមផលិតផលនីមួយៗ និងកាលបរិច្ឆេទដែលអតិថិជនកម្មង់ទិញ
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('invoices')}
+                  className="px-3.5 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-extrabold cursor-pointer"
+                >
+                  ← ត្រឡប់ទៅវិក្កយបត្រ
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                <div className="rounded-2xl bg-emerald-50/70 border border-emerald-200 p-3">
+                  <div className="text-[11px] font-bold text-emerald-800">
+                    ចំណូលសរុប (រួមទាំងដឹក)
+                  </div>
+                  <div className="text-lg font-extrabold text-emerald-700 mt-0.5">
+                    {formatUSD(revenueReport.grandTotalSum)}
+                  </div>
+                  <div className="text-[11px] text-emerald-700/80 font-semibold">
+                    ≈ {formatKHR(revenueReport.grandTotalSum)}
+                  </div>
+                </div>
+
+                <div className="rounded-2xl bg-orange-50/70 border border-orange-200 p-3">
+                  <div className="text-[11px] font-bold text-stone-700">
+                    ចំណូលពីផលិតផលសុទ្ធ
+                  </div>
+                  <div className="text-lg font-extrabold text-[var(--brand-primary)] mt-0.5">
+                    {formatUSD(revenueReport.itemSubtotalSum)}
+                  </div>
+                  <div className="text-[11px] text-stone-500 font-semibold">
+                    ≈ {formatKHR(revenueReport.itemSubtotalSum)}
+                  </div>
+                </div>
+
+                <div className="rounded-2xl bg-blue-50/70 border border-blue-200 p-3">
+                  <div className="text-[11px] font-bold text-blue-800">
+                    ថ្លៃដឹកជញ្ជូនសរុប
+                  </div>
+                  <div className="text-lg font-extrabold text-blue-700 mt-0.5">
+                    {formatUSD(revenueReport.deliveryFeeSum)}
+                  </div>
+                  <div className="text-[11px] text-blue-700/80 font-semibold">
+                    ≈ {formatKHR(revenueReport.deliveryFeeSum)}
+                  </div>
+                </div>
+
+                <div className="rounded-2xl bg-stone-50 border border-stone-200 p-3">
+                  <div className="text-[11px] font-bold text-stone-600">
+                    ចំនួនការកម្មង់ជោគជ័យ
+                  </div>
+                  <div className="text-lg font-extrabold text-stone-900 mt-0.5">
+                    {revenueReport.orderCount} វិក្កយបត្រ
+                  </div>
+                  <div className="text-[11px] text-stone-500 font-semibold">
+                    {revenueReport.byProduct.length} មុខផលិតផល
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <div className="flex items-center bg-stone-50 rounded-xl border border-stone-200 px-3 py-1.5 flex-1 min-w-[200px]">
+                  <Search className="w-3.5 h-3.5 text-stone-400 mr-2 shrink-0" />
+                  <input
+                    type="text"
+                    value={revenueSearch}
+                    onChange={(e) => setRevenueSearch(e.target.value)}
+                    placeholder="ស្វែងរកតាមឈ្មោះផលិតផល ឈ្មោះអតិថិជន ឬលេខវិក្កយបត្រ..."
+                    className="w-full text-xs bg-transparent focus:outline-none"
+                  />
+                  {revenueSearch && (
+                    <button
+                      type="button"
+                      onClick={() => setRevenueSearch('')}
+                      className="text-stone-400 hover:text-stone-700 cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setRevenueDateFilter('')}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold border cursor-pointer ${
+                      revenueDateFilter === ''
+                        ? 'bg-stone-900 text-white border-stone-900'
+                        : 'bg-white text-stone-700 border-stone-200'
+                    }`}
+                  >
+                    គ្រប់កាលបរិច្ឆេទ
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRevenueDateFilter(revenueReport.todayKey)}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold border cursor-pointer ${
+                      revenueDateFilter === revenueReport.todayKey
+                        ? 'bg-emerald-600 text-white border-emerald-600'
+                        : 'bg-white text-stone-700 border-stone-200'
+                    }`}
+                  >
+                    ថ្ងៃនេះ
+                  </button>
+                  <input
+                    type="date"
+                    value={revenueDateFilter}
+                    onChange={(e) => setRevenueDateFilter(e.target.value)}
+                    className="px-2.5 py-1 rounded-xl border border-stone-200 text-xs font-bold text-stone-700 bg-white cursor-pointer"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Product Revenue Breakdown */}
+            <div className="bg-white rounded-2xl border border-stone-200 shadow-xs overflow-hidden">
+              <div className="px-5 py-3.5 border-b border-stone-200 bg-stone-50 flex items-center justify-between">
+                <span className="font-extrabold text-sm text-stone-900 flex items-center gap-2">
+                  <Package className="w-4 h-4 text-[var(--brand-primary)]" />
+                  ចំណូលតាមផលិតផលនីមួយៗ ({revenueReport.byProduct.length})
+                </span>
+              </div>
+
+              {revenueReport.byProduct.length === 0 ? (
+                <div className="p-8 text-center text-xs text-stone-500">
+                  មិនទាន់មានទិន្នន័យចំណូលពីផលិតផលទេ
+                </div>
+              ) : (
+                <div className="divide-y divide-stone-100">
+                  {revenueReport.byProduct.map((p) => (
+                    <div key={p.key} className="p-4 space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="w-12 h-12 rounded-xl bg-stone-100 border border-stone-200 overflow-hidden shrink-0 flex items-center justify-center">
+                            {p.image ? (
+                              <img
+                                src={p.image}
+                                alt={p.title}
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              <Package className="w-5 h-5 text-stone-400" />
+                            )}
+                          </div>
+                          <div className="min-w-0">
+                            <div className="font-extrabold text-sm text-stone-900 truncate">
+                              {p.title}
+                            </div>
+                            <div className="text-xs text-stone-500 mt-0.5">
+                              លក់បានសរុប <strong className="text-stone-800">{p.totalQty}</strong> · ក្នុង{' '}
+                              <strong className="text-stone-800">{p.orderCount}</strong> វិក្កយបត្រ
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="text-right">
+                          <div className="text-base font-extrabold text-emerald-600">
+                            {formatUSD(p.totalRevenue)}
+                          </div>
+                          <div className="text-[11px] font-semibold text-stone-500">
+                            ≈ {formatKHR(p.totalRevenue)}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap gap-1.5 pl-0 sm:pl-15">
+                        {p.dates.map((d, idx) => (
+                          <button
+                            key={`${d.orderId}-${idx}`}
+                            type="button"
+                            onClick={() => {
+                              setSelectedOrderId(d.orderId);
+                              setActiveTab('invoices');
+                            }}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-stone-50 hover:bg-orange-50 border border-stone-200 hover:border-orange-300 text-[11px] text-stone-700 cursor-pointer transition"
+                          >
+                            <Calendar className="w-3 h-3 text-emerald-600 shrink-0" />
+                            <span className="font-bold">
+                              {formatKhmerDate(d.createdAt)}
+                            </span>
+                            <span className="text-stone-400">·</span>
+                            <span>{d.customerName}</span>
+                            <span className="text-stone-400">·</span>
+                            <span className="font-extrabold text-emerald-700">
+                              ×{d.qty} ({formatUSD(d.lineTotal)})
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Chronological Order Date & Item Sales Log */}
+            <div className="bg-white rounded-2xl border border-stone-200 shadow-xs overflow-hidden">
+              <div className="px-5 py-3.5 border-b border-stone-200 bg-stone-50 flex items-center justify-between">
+                <span className="font-extrabold text-sm text-stone-900 flex items-center gap-2">
+                  <Calendar className="w-4 h-4 text-emerald-600" />
+                  តារាងកាលបរិច្ឆេទកម្មង់ទិញតាមមុខទំនិញ ({revenueReport.saleLines.length})
+                </span>
+              </div>
+
+              {revenueReport.saleLines.length === 0 ? (
+                <div className="p-8 text-center text-xs text-stone-500">
+                  មិនមានប្រតិបត្តិការលក់នៅក្នុងលក្ខខណ្ឌស្វែងរកនេះទេ
+                </div>
+              ) : (
+                <div className="divide-y divide-stone-100">
+                  {revenueReport.saleLines.map((row) => (
+                    <div
+                      key={row.id}
+                      onClick={() => {
+                        setSelectedOrderId(row.orderId);
+                        setActiveTab('invoices');
+                      }}
+                      className="p-4 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 hover:bg-stone-50 cursor-pointer transition"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-10 h-10 rounded-xl bg-stone-100 border border-stone-200 overflow-hidden shrink-0 flex items-center justify-center">
+                          {row.image ? (
+                            <img
+                              src={row.image}
+                              alt={row.productTitle}
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            <Package className="w-4 h-4 text-stone-400" />
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="font-bold text-sm text-stone-900 truncate">
+                            {row.productTitle}{' '}
+                            {row.variant ? (
+                              <span className="text-xs font-normal text-stone-500">
+                                ({row.variant})
+                              </span>
+                            ) : null}
+                          </div>
+                          <div className="text-xs text-stone-500 mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                            <span className="inline-flex items-center gap-1 font-bold text-emerald-700">
+                              <Calendar className="w-3 h-3" />
+                              {formatKhmerDate(row.createdAt)}
+                            </span>
+                            <span>·</span>
+                            <span>អតិថិជន: {row.customerName}</span>
+                            <span>·</span>
+                            <span className="text-stone-400">
+                              {row.invoiceNumber}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="text-right shrink-0">
+                        <div className="text-sm font-extrabold text-emerald-600">
+                          {formatUSD(row.lineTotal)}
+                        </div>
+                        <div className="text-[11px] text-stone-500">
+                          {formatUSD(row.unitPrice)} × {row.qty} ({formatKHR(row.lineTotal)})
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </section>
         )}
 
