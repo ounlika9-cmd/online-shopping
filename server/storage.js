@@ -15,7 +15,6 @@ const SESSIONS_PATH = path.join(FILE_DIR, 'sessions.json');
 
 const STORE_KEY = 'hkk:vault_store:v1';
 const SESSION_PREFIX = 'hkk:session:';
-const SESSION_TTL_SECONDS = 60 * 60 * 24 * 7; // 7 days
 
 let _redisClient = null;
 
@@ -102,7 +101,8 @@ export async function createSession(shopId) {
   const token = crypto.randomBytes(32).toString('hex');
   const redis = getRedisClient();
   if (redis) {
-    await redis.set(`${SESSION_PREFIX}${token}`, shopId, { ex: SESSION_TTL_SECONDS });
+    // Keep seller bound permanently until explicit logout or Home Screen removal
+    await redis.set(`${SESSION_PREFIX}${token}`, shopId);
     return token;
   }
 

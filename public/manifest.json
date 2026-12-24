@@ -1,0 +1,23 @@
+{
+  "name": "ហាងកូនខ្មែរ - Hang Kon Khmer",
+  "short_name": "ហាងកូនខ្មែរ",
+  "description": "កម្មវិធីលក់ទំនិញអនឡាញឯកជនរបស់កូនខ្មែរ (E2EE Private Shop)",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#FAF5EA",
+  "theme_color": "#FF5000",
+  "icons": [
+    {
+      "src": "/logos/logo-1.jpg",
+      "sizes": "512x512",
+      "type": "image/jpeg",
+      "purpose": "any"
+    },
+    {
+      "src": "/logos/logo-2.svg",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

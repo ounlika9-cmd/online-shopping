@@ -81,10 +81,14 @@ import {
 const SESSION_KEY = 'pkk_e2ee_seller_session';
 
 export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
-  // Unlocked zero-knowledge session
+  // Unlocked zero-knowledge session (persisted in localStorage so Add to Home Screen stays logged in permanently)
   const [session, setSession] = useState(() => {
     try {
-      const raw = sessionStorage.getItem(SESSION_KEY);
+      const raw =
+        localStorage.getItem(SESSION_KEY) || sessionStorage.getItem(SESSION_KEY);
+      if (raw && !localStorage.getItem(SESSION_KEY)) {
+        localStorage.setItem(SESSION_KEY, raw);
+      }
       return raw ? JSON.parse(raw) : null;
     } catch {
       return null;
@@ -225,8 +229,10 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
   const saveSession = (nextSession) => {
     setSession(nextSession);
     if (nextSession) {
+      localStorage.setItem(SESSION_KEY, JSON.stringify(nextSession));
       sessionStorage.setItem(SESSION_KEY, JSON.stringify(nextSession));
     } else {
+      localStorage.removeItem(SESSION_KEY);
       sessionStorage.removeItem(SESSION_KEY);
     }
   };
@@ -322,7 +328,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
     }
     setOrders(decryptedOrders);
     setSelectedOrderId((prev) =>
-      decryptedOrders.some((o) => o.id === prev) ? prev : decryptedOrders[0]?.id || null
+      prev && decryptedOrders.some((o) => o.id === prev) ? prev : null
     );
   };
 
@@ -424,8 +430,6 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                 customer: body.customer,
                 grandTotal: body.grandTotal,
               });
-              setSelectedOrderId(firstRaw.id);
-              setActiveTab('invoices');
             }
           } catch {
             // ignore
@@ -1845,21 +1849,21 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                           !ord.sellerRead ? 'bg-orange-50' : ''
                         }`}
                       >
-                        <div className="flex items-center justify-between">
-                          <span className="font-mono text-xs font-extrabold text-[var(--brand-primary)]">
-                            {ord.invoiceNumber}
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-extrabold text-stone-900 truncate">
+                            បាន Order ពីឈ្មោះ {ord.customer?.name}
                           </span>
                           {!ord.sellerRead && (
-                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--brand-primary)] text-white font-bold">
+                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--brand-primary)] text-white font-bold shrink-0">
                               ថ្មី!
                             </span>
                           )}
                         </div>
-                        <div className="text-xs font-bold text-stone-800 mt-0.5">
-                          {ord.customer?.name} · {formatUSD(ord.grandTotal)}
-                        </div>
-                        <div className="text-[11px] text-stone-500">
-                          {ord.items?.length} មុខ · {formatKhmerDate(ord.createdAt)}
+                        <div className="text-[11px] text-stone-500 mt-0.5 flex items-center justify-between">
+                          <span>{ord.items?.length} មុខ · {formatKhmerDate(ord.createdAt)}</span>
+                          <span className="font-extrabold text-[var(--brand-primary)]">
+                            {formatUSD(ord.grandTotal)}
+                          </span>
                         </div>
                       </button>
                     ))}
@@ -1892,17 +1896,17 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
         </div>
       </header>
 
-      {/* Incoming New Order Toast */}
+      {/* Incoming New Order Toast (Name-first, click to view items & invoice) */}
       {incomingAlert && (
         <div className="no-print fixed top-20 left-4 right-4 sm:left-auto z-50 sm:max-w-sm sm:w-full bg-white rounded-2xl shadow-2xl border-2 border-[var(--brand-primary)] p-4">
           <div className="flex items-start gap-3">
             <div className="w-10 h-10 rounded-xl bg-[var(--brand-primary)] text-white flex items-center justify-center shrink-0">
               <BellRing className="w-5 h-5 animate-bell-ring" />
             </div>
-            <div className="flex-1">
-              <div className="flex items-center justify-between">
+            <div className="flex-1 min-w-0">
+              <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-extrabold text-[var(--brand-primary)]">
-                  🔔 មានការកម្មង់ថ្មីចូលមក!
+                  🔔 មានការកម្មង់ថ្មី!
                 </span>
                 <button
                   type="button"
@@ -1912,25 +1916,29 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                   បិទ
                 </button>
               </div>
-              <div className="font-extrabold text-stone-900 text-sm mt-0.5">
-                វិក្កយបត្រ {incomingAlert.invoiceNumber}
-              </div>
-              <div className="text-xs text-stone-600 mt-0.5">
-                អតិថិជន: <strong>{incomingAlert.customer?.name}</strong> ·{' '}
-                <strong className="text-[var(--brand-primary)]">
-                  {formatUSD(incomingAlert.grandTotal)}
-                </strong>
-              </div>
               <button
                 type="button"
                 onClick={() => {
-                  setSelectedOrderId(incomingAlert.id);
+                  const target = orders.find((o) => o.id === incomingAlert.id);
+                  if (target) {
+                    handleSelectOrder(target);
+                  } else {
+                    setSelectedOrderId(incomingAlert.id);
+                  }
                   setActiveTab('invoices');
                   setIncomingAlert(null);
                 }}
-                className="mt-2.5 w-full py-1.5 rounded-xl bg-[var(--brand-primary)] text-white text-xs font-bold cursor-pointer"
+                className="mt-1 w-full text-left group cursor-pointer"
               >
-                បើកមើលវិក្កយបត្រអូតូឥឡូវនេះ →
+                <div className="font-extrabold text-stone-900 text-sm group-hover:text-[var(--brand-primary)] transition">
+                  បាន Order ពីឈ្មោះ «{incomingAlert.customer?.name}»
+                </div>
+                <div className="text-xs text-stone-500 mt-0.5 flex items-center justify-between">
+                  <span>ចុចលើឈ្មោះដើម្បីមើលអីវ៉ាន់ & វិក្កយបត្រ</span>
+                  <strong className="text-[var(--brand-primary)]">
+                    {formatUSD(incomingAlert.grandTotal)}
+                  </strong>
+                </div>
               </button>
             </div>
           </div>
@@ -2122,10 +2130,14 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
           )}
         </section>
 
-        {/* Tab 1: Auto Invoices & Orders */}
+        {/* Tab 1: Orders List (Tap customer name to view items & invoice) */}
         {activeTab === 'invoices' && (
           <section className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-            <div className="no-print min-w-0 lg:col-span-4 bg-white rounded-2xl border border-stone-200 shadow-xs overflow-hidden">
+            <div
+              className={`no-print min-w-0 lg:col-span-4 bg-white rounded-2xl border border-stone-200 shadow-xs overflow-hidden ${
+                selectedOrder ? 'hidden lg:block' : 'block'
+              }`}
+            >
               <div className="p-3.5 border-b border-stone-200 space-y-2.5 bg-stone-50">
                 <div className="flex items-center bg-white rounded-xl border border-stone-200 px-3 py-1.5">
                   <Search className="w-4 h-4 text-stone-400 mr-2" />
@@ -2133,7 +2145,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                     type="text"
                     value={orderSearch}
                     onChange={(e) => setOrderSearch(e.target.value)}
-                    placeholder="ស្វែងរកលេខវិក្កយបត្រ, ឈ្មោះ, ទូរស័ព្ទ..."
+                    placeholder="ស្វែងរកឈ្មោះអតិថិជន, ទូរស័ព្ទ..."
                     className="w-full text-xs focus:outline-none"
                   />
                 </div>
@@ -2185,22 +2197,27 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                         }`}
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-2">
-                            <span className="font-mono text-xs font-extrabold text-[var(--brand-primary)]">
-                              {ord.invoiceNumber}
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="font-extrabold text-sm text-stone-900 truncate">
+                              បាន Order ពីឈ្មោះ {ord.customer?.name}
                             </span>
                             {!ord.sellerRead && (
-                              <span className="px-1.5 py-0.5 rounded bg-[var(--brand-primary)] text-white text-[10px] font-extrabold animate-pulse">
+                              <span className="px-1.5 py-0.5 rounded bg-[var(--brand-primary)] text-white text-[10px] font-extrabold animate-pulse shrink-0">
                                 ថ្មី!
                               </span>
                             )}
                           </div>
-                          <span className="text-sm font-extrabold text-stone-900">
+                          <span className="text-sm font-extrabold text-[var(--brand-primary)] shrink-0">
                             {formatUSD(ord.grandTotal)}
                           </span>
                         </div>
-                        <div className="mt-1 font-bold text-xs text-stone-800">
-                          {ord.customer?.name} · {ord.customer?.phone}
+                        <div className="mt-1 text-xs text-stone-500 flex items-center justify-between gap-2">
+                          <span>
+                            {ord.customer?.phone} · {ord.items?.length || 0} មុខ
+                          </span>
+                          <span className="text-[11px] font-bold text-stone-400">
+                            {formatKhmerDate(ord.createdAt)}
+                          </span>
                         </div>
                         <div className="mt-1.5 flex items-center justify-between gap-2">
                           <span
@@ -2208,8 +2225,8 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                           >
                             {meta.label}
                           </span>
-                          <span className="text-[11px] text-stone-400">
-                            {ord.items?.length || 0} មុខ · {ord.customer?.province}
+                          <span className="text-[11px] font-bold text-[var(--brand-primary)]">
+                            ចុចមើលអីវ៉ាន់ & វិក្កយបត្រ →
                           </span>
                         </div>
                       </button>
@@ -2219,9 +2236,25 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
               </div>
             </div>
 
-            <div className="min-w-0 lg:col-span-8 space-y-4">
+            <div
+              className={`min-w-0 lg:col-span-8 space-y-4 ${
+                selectedOrder ? 'block' : 'hidden lg:block'
+              }`}
+            >
               {selectedOrder ? (
                 <>
+                  <div className="no-print flex items-center justify-between gap-2 bg-white rounded-2xl px-4 py-2.5 border border-stone-200 shadow-xs">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedOrderId(null)}
+                      className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[var(--brand-primary)] hover:underline cursor-pointer"
+                    >
+                      ← ត្រឡប់ទៅបញ្ជីឈ្មោះអ្នកកម្មង់
+                    </button>
+                    <span className="text-xs font-bold text-stone-600 truncate">
+                      អតិថិជន៖ <strong className="text-stone-900">{selectedOrder.customer?.name}</strong>
+                    </span>
+                  </div>
                   <div className="no-print bg-white rounded-2xl p-4 border border-stone-200 shadow-xs space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-3">
                       <span className="text-xs font-extrabold text-stone-700">
@@ -2332,8 +2365,10 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                   />
                 </>
               ) : (
-                <div className="bg-white rounded-2xl p-12 text-center border border-stone-200 text-stone-500">
-                  មិនទាន់មានវិក្កយបត្រនៅឡើយ — សូមបន្ថែមទំនិញក្នុង Tab «ស្តុកទំនិញរបស់ហាង» រួចចម្លងលីងផ្ញើឱ្យអតិថិជនកម្មង់!
+                <div className="bg-white rounded-2xl p-12 text-center border border-stone-200 text-stone-500 text-sm font-semibold">
+                  {orders.length === 0
+                    ? 'មិនទាន់មានវិក្កយបត្រនៅឡើយ — សូមបន្ថែមទំនិញក្នុង Tab «ស្តុកទំនិញ» រួចចម្លងលីងផ្ញើឱ្យអតិថិជនកម្មង់!'
+                    : 'សូមចុចលើឈ្មោះអតិថិជននៅខាងឆ្វេង ដើម្បីមើលអីវ៉ាន់ដែលបានកម្មង់ និងវិក្កយបត្រ!'}
                 </div>
               )}
             </div>
