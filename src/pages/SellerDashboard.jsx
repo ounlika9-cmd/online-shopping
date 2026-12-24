@@ -160,6 +160,8 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
   const [unreadCount, setUnreadCount] = useState(0);
   const [selectedOrderId, setSelectedOrderId] = useState(null);
   const [activeTab, setActiveTab] = useState('invoices'); // 'invoices' | 'products' | 'delivery' | 'settings'
+  const [productSubTab, setProductSubTab] = useState('choose'); // 'choose' | 'add' | 'list'
+  const [productAddedNotice, setProductAddedNotice] = useState('');
 
   const [soundEnabled, setSoundEnabled] = useState(true);
   const soundEnabledRef = useRef(true);
@@ -1142,6 +1144,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
         setNewProdCasePrice('');
         setNewProdDiscount('');
         setNewProdImage('');
+        setProductAddedNotice(productBody.title);
       }
     } finally {
       setCreatingProduct(false);
@@ -2341,7 +2344,11 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
             </button>
             <button
               type="button"
-              onClick={() => setActiveTab('products')}
+              onClick={() => {
+                setActiveTab('products');
+                setProductSubTab('choose');
+                setProductAddedNotice('');
+              }}
               className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-extrabold transition cursor-pointer ${
                 activeTab === 'products'
                   ? 'bg-[var(--brand-primary)] text-white shadow'
@@ -2635,13 +2642,120 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
           </section>
         )}
 
-        {/* Tab 2: Product Stock */}
+        {/* Tab 2: Product Stock (2 clean sub-choices: Add vs Stock List) */}
         {activeTab === 'products' && (
-          <section className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          <section className="space-y-4">
+            {productSubTab === 'choose' ? (
+              <div className="max-w-3xl mx-auto grid grid-cols-1 sm:grid-cols-2 gap-4 py-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setProductSubTab('add');
+                    setProductAddedNotice('');
+                  }}
+                  className="group text-left bg-white hover:bg-orange-50/50 rounded-3xl p-6 border-2 border-stone-200 hover:border-[var(--brand-primary)] shadow-sm hover:shadow-md transition cursor-pointer flex items-start gap-4"
+                >
+                  <div className="w-12 h-12 rounded-2xl bg-[var(--brand-soft)] text-[var(--brand-primary)] border border-[var(--brand-soft-border)] flex items-center justify-center shrink-0 group-hover:scale-105 transition">
+                    <Plus className="w-6 h-6" />
+                  </div>
+                  <div>
+                    <div className="text-base font-extrabold text-stone-900 group-hover:text-[var(--brand-primary)]">
+                      បញ្ចូលទំនិញ
+                    </div>
+                    <p className="text-xs text-stone-500 mt-1 leading-relaxed">
+                      បន្ថែមទំនិញថ្មី កំណត់តម្លៃរាយ/ឡូ/កេស បញ្ចុះតម្លៃ និងរូបភាព
+                    </p>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setProductSubTab('list');
+                    setProductAddedNotice('');
+                  }}
+                  className="group text-left bg-white hover:bg-emerald-50/40 rounded-3xl p-6 border-2 border-stone-200 hover:border-[var(--brand-primary)] shadow-sm hover:shadow-md transition cursor-pointer flex items-start gap-4"
+                >
+                  <div className="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center justify-center shrink-0 group-hover:scale-105 transition">
+                    <Package className="w-6 h-6" />
+                  </div>
+                  <div>
+                    <div className="text-base font-extrabold text-stone-900 group-hover:text-[var(--brand-primary)]">
+                      បញ្ជីស្តុកទំនិញ ({products.length})
+                    </div>
+                    <p className="text-xs text-stone-500 mt-1 leading-relaxed">
+                      មើលទំនិញក្នុងស្តុក កែប្រែតម្លៃ គ្រប់គ្រងប្រេន និងបញ្ចុះតម្លៃពិសេស
+                    </p>
+                  </div>
+                </button>
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center justify-between gap-2 bg-white rounded-2xl p-2 border border-stone-200 shadow-xs">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setProductSubTab('add');
+                      setProductAddedNotice('');
+                    }}
+                    className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs sm:text-sm font-extrabold transition cursor-pointer ${
+                      productSubTab === 'add'
+                        ? 'bg-[var(--brand-primary)] text-white shadow-xs'
+                        : 'text-stone-600 hover:bg-stone-100'
+                    }`}
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>បញ្ចូលទំនិញ</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setProductSubTab('list');
+                      setProductAddedNotice('');
+                    }}
+                    className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs sm:text-sm font-extrabold transition cursor-pointer ${
+                      productSubTab === 'list'
+                        ? 'bg-[var(--brand-primary)] text-white shadow-xs'
+                        : 'text-stone-600 hover:bg-stone-100'
+                    }`}
+                  >
+                    <Package className="w-4 h-4" />
+                    <span>បញ្ជីស្តុកទំនិញ ({products.length})</span>
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setProductSubTab('choose');
+                    setProductAddedNotice('');
+                  }}
+                  className="px-3 py-1.5 rounded-xl text-xs font-bold text-stone-500 hover:text-stone-900 hover:bg-stone-100 cursor-pointer"
+                >
+                  ← ជម្រើសទាំង ២
+                </button>
+              </div>
+            )}
+
+            {productSubTab === 'add' && (
             <form
               onSubmit={handleCreateProduct}
-              className="min-w-0 lg:col-span-4 bg-white rounded-2xl p-5 border border-stone-200 shadow-xs space-y-3.5"
+              className="max-w-2xl mx-auto bg-white rounded-2xl p-5 sm:p-6 border border-stone-200 shadow-xs space-y-3.5"
             >
+              {productAddedNotice && (
+                <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold flex flex-wrap items-center justify-between gap-2">
+                  <span>✓ បានបញ្ចូល «{productAddedNotice}» ទៅក្នុងស្តុករួចរាល់!</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setProductSubTab('list');
+                      setProductAddedNotice('');
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-extrabold cursor-pointer"
+                  >
+                    មើលបញ្ជីស្តុកទំនិញ →
+                  </button>
+                </div>
+              )}
               <div className="flex items-center gap-2 font-extrabold text-stone-900">
                 <Sparkles className="w-4 h-4 text-[var(--brand-primary)]" />
                 <span>បញ្ចូលទំនិញក្នុងស្តុករបស់ហាង</span>
@@ -2982,8 +3096,10 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                 {creatingProduct ? 'កំពុងបញ្ចូល...' : 'ដាក់លក់ក្នុងស្តុកហាង'}
               </button>
             </form>
+            )}
 
-            <div className="min-w-0 lg:col-span-8 bg-white rounded-2xl border border-stone-200 shadow-xs overflow-hidden">
+            {productSubTab === 'list' && (
+            <div className="w-full bg-white rounded-2xl border border-stone-200 shadow-xs overflow-hidden">
               <div className="px-5 py-3.5 border-b border-stone-200 bg-stone-50 flex flex-wrap items-center justify-between gap-2">
                 <span className="font-extrabold text-sm text-stone-900">
                   បញ្ជីស្តុកទំនិញរបស់ហាង ({filteredSellerProducts.length})
@@ -3326,6 +3442,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                 </div>
               )}
             </div>
+            )}
           </section>
         )}
 
