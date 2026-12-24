@@ -3,10 +3,9 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { createRequire } from 'module';
+import * as webpushModule from 'web-push';
 
-const require = createRequire(import.meta.url);
-const webpush = require('web-push');
+const webpush = webpushModule.default || webpushModule;
 import { CATEGORIES, DELIVERY_METHODS, EXCHANGE_RATE } from './seed.js';
 import {
   createSession,
