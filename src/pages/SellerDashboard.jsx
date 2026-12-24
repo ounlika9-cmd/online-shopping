@@ -2731,7 +2731,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                   }}
                   className="px-3 py-1.5 rounded-xl text-xs font-bold text-stone-500 hover:text-stone-900 hover:bg-stone-100 cursor-pointer"
                 >
-                  ← ជម្រើសទាំង ២
+                  ← ត្រឡប់ទៅវិញ
                 </button>
               </div>
             )}
