@@ -862,17 +862,15 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
   return (
     <div
       style={activeTheme.cssVars}
-      className={`min-h-screen flex flex-col bg-[var(--brand-page-bg)] ${
-        activeTheme.isKhmerStyle ? 'khmer-royal-kbach' : ''
-      }`}
+      className="min-h-screen flex flex-col bg-[var(--brand-page-bg)]"
     >
-      <div className="h-1.5 w-full khmer-border-strip" />
+      <div className="h-1 w-full khmer-border-strip" />
 
       {/* Private Business Storefront Header (No link to seller or other shops!) */}
       <header
         style={{ backgroundImage: 'var(--brand-store-header)' }}
-        className={`sticky top-0 z-30 text-white shadow-lg ${
-          activeTheme.isKhmerStyle ? 'khmer-royal-kbach border-b border-amber-300/40' : ''
+        className={`sticky top-0 z-30 text-white shadow-md ${
+          activeTheme.isKhmerStyle ? 'border-b border-[#D4AF37]/45' : ''
         }`}
       >
         <div className="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center gap-3 sm:gap-5 justify-between">
@@ -944,33 +942,55 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
             style={{ backgroundImage: 'var(--brand-hero)' }}
             className={`min-w-0 lg:col-span-8 relative overflow-hidden rounded-3xl text-white p-6 sm:p-8 shadow-md ${
               activeTheme.isKhmerStyle
-                ? 'khmer-royal-kbach border-2 border-amber-300/60'
+                ? 'border border-[#D4AF37]/65 ring-1 ring-inset ring-amber-200/20'
                 : ''
             }`}
           >
+            {activeTheme.isKhmerStyle && (
+              <svg
+                viewBox="0 0 240 160"
+                className="absolute -right-4 -bottom-4 w-56 sm:w-64 h-auto text-[#FDE68A]/12 pointer-events-none select-none"
+                fill="currentColor"
+                aria-hidden="true"
+              >
+                <path d="M120 12L134 44H106L120 12ZM68 38L79 62H57L68 38ZM172 38L183 62H161L172 38ZM102 48H138L146 86H94L102 48ZM54 66H82L88 98H48L54 66ZM158 66H186L192 98H152L158 66ZM32 102H208L222 122H18L32 102ZM12 128H228V144H12V128Z" />
+              </svg>
+            )}
             <div className="relative z-10 max-w-xl">
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-300/20 border border-amber-200/40 text-amber-100 text-xs font-bold mb-3">
+              <div
+                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold mb-3 ${
+                  activeTheme.isKhmerStyle
+                    ? 'bg-[#D4AF37]/20 border border-[#FDE68A]/45 text-amber-100'
+                    : 'bg-amber-300/20 border border-amber-200/40 text-amber-100'
+                }`}
+              >
                 <Crown className="w-3.5 h-3.5 text-amber-300" />
                 ហាងផ្លូវការ · {shopProfile?.name || '...'}
               </div>
               <h1 className="text-2xl sm:text-3xl font-extrabold leading-tight">
                 សូមស្វាគមន៍មកកាន់ {shopProfile?.name || 'ហាងរបស់យើង'}
               </h1>
-              <p className="mt-2.5 text-sm sm:text-base text-orange-100 leading-relaxed">
+              <p className="mt-2.5 text-sm sm:text-base text-white/85 leading-relaxed">
                 {shopProfile?.tagline}
                 {shopProfile?.phone ? ` · ទូរស័ព្ទ: ${shopProfile.phone}` : ''}
                 {shopProfile?.address ? ` · ទីតាំង: ${shopProfile.address}` : ''}
               </p>
-              <div className="mt-4 inline-flex items-center gap-2 text-xs font-bold bg-black/20 px-3 py-1.5 rounded-full text-emerald-200">
+              <div className="mt-4 inline-flex items-center gap-2 text-xs font-bold bg-black/25 px-3 py-1.5 rounded-full text-emerald-200">
                 <ShieldCheck className="w-4 h-4" />
                 ព័ត៌មានកម្មង់របស់អ្នកត្រូវបានអ៊ីនគ្រីបឯកជនសម្រាប់តែហាងនេះប៉ុណ្ណោះ
               </div>
             </div>
           </div>
 
-          <div className="min-w-0 lg:col-span-4 rounded-3xl bg-white p-5 border border-stone-200/80 shadow-sm flex flex-col justify-center gap-3">
+          <div
+            className={`min-w-0 lg:col-span-4 rounded-3xl bg-white p-5 shadow-sm flex flex-col justify-center gap-3 border ${
+              activeTheme.isKhmerStyle
+                ? 'border-[var(--brand-soft-border)]'
+                : 'border-stone-200/80'
+            }`}
+          >
             <div className="flex items-start gap-3">
-              <div className="w-11 h-11 rounded-2xl bg-orange-50 text-[var(--brand-primary)] flex items-center justify-center shrink-0">
+              <div className="w-11 h-11 rounded-2xl bg-[var(--brand-soft)] text-[var(--brand-primary)] border border-[var(--brand-soft-border)] flex items-center justify-center shrink-0">
                 <Truck className="w-6 h-6" />
               </div>
               <div>
@@ -996,7 +1016,7 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
               className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-2xl text-xs sm:text-sm font-bold whitespace-nowrap transition cursor-pointer border ${
                 selectedBrand === 'all'
                   ? 'bg-[var(--brand-primary)] text-white border-[var(--brand-primary)] shadow-sm'
-                  : 'bg-white text-stone-700 border-stone-200 hover:border-orange-300'
+                  : 'bg-white text-stone-700 border-stone-200 hover:border-[var(--brand-primary)]'
               }`}
             >
               <Sparkles className="w-4 h-4" />
@@ -1012,7 +1032,7 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
                   className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-2xl text-xs sm:text-sm font-bold whitespace-nowrap transition cursor-pointer border ${
                     active
                       ? 'bg-[var(--brand-primary)] text-white border-[var(--brand-primary)] shadow-sm'
-                      : 'bg-white text-stone-700 border-stone-200 hover:border-orange-300'
+                      : 'bg-white text-stone-700 border-stone-200 hover:border-[var(--brand-primary)]'
                   }`}
                 >
                   <span>{brand}</span>
@@ -1055,7 +1075,11 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
                 return (
                 <div
                   key={product.id}
-                  className="group bg-white rounded-2xl border border-stone-200/90 hover:border-orange-300 shadow-sm hover:shadow-lg transition-all overflow-hidden flex flex-col"
+                  className={`group bg-white rounded-2xl border shadow-sm hover:shadow-lg transition-all overflow-hidden flex flex-col ${
+                    activeTheme.isKhmerStyle
+                      ? 'border-[var(--brand-soft-border)] hover:border-[var(--brand-primary)]'
+                      : 'border-stone-200/90 hover:border-[var(--brand-primary)]'
+                  }`}
                 >
                   <div
                     onClick={() => openProductModal(product)}
@@ -1123,7 +1147,7 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
                           onClick={() =>
                             addToCart(product, product.variants?.[0], 1)
                           }
-                          className="p-2 rounded-xl bg-orange-50 hover:bg-[var(--brand-primary)] text-[var(--brand-primary)] hover:text-white border border-orange-200 hover:border-[var(--brand-primary)] transition cursor-pointer disabled:opacity-40"
+                          className="p-2 rounded-xl bg-[var(--brand-soft)] hover:bg-[var(--brand-primary)] text-[var(--brand-primary)] hover:text-white border border-[var(--brand-soft-border)] hover:border-[var(--brand-primary)] transition cursor-pointer disabled:opacity-40"
                         >
                           <ShoppingCart className="w-4 h-4" />
                         </button>
@@ -1178,7 +1202,7 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
               <div className="p-5 sm:p-6 flex flex-col justify-between">
                 <div>
                   <div className="flex items-start justify-between gap-2">
-                    <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-orange-100 text-[var(--brand-primary)]">
+                    <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-[var(--brand-soft)] border border-[var(--brand-soft-border)] text-[var(--brand-primary)]">
                       {shopProfile?.name}
                     </span>
                     <button
@@ -1217,7 +1241,7 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
 
                     return (
                       <>
-                        <div className="mt-4 bg-orange-50/70 rounded-2xl p-3 border border-orange-100">
+                        <div className="mt-4 bg-[var(--brand-soft)] rounded-2xl p-3 border border-[var(--brand-soft-border)]">
                           <div className="flex items-baseline justify-between gap-2">
                             <div className="text-2xl font-extrabold text-[var(--brand-primary)]">
                               {formatUSD(activeUnitPrice)}
@@ -1263,7 +1287,7 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
                                   className={`py-2 px-2.5 rounded-xl text-center border transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
                                     active
                                       ? 'bg-[var(--brand-primary)] text-white border-[var(--brand-primary)] shadow-xs'
-                                      : 'bg-white text-stone-800 border-stone-200 hover:border-orange-300'
+                                      : 'bg-white text-stone-800 border-stone-200 hover:border-[var(--brand-primary)]'
                                   }`}
                                 >
                                   <div className="text-xs font-extrabold">
@@ -1271,7 +1295,7 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
                                   </div>
                                   <div
                                     className={`text-[10px] font-semibold mt-0.5 ${
-                                      active ? 'text-orange-100' : 'text-stone-500'
+                                      active ? 'text-white/85' : 'text-stone-500'
                                     }`}
                                   >
                                     {notEnough ? 'ស្តុកមិនគ្រប់' : opt.subLabel}
@@ -1511,10 +1535,13 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
       {checkoutOpen && (
         <div className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
           <div className="bg-white rounded-3xl max-w-2xl w-full shadow-2xl border border-stone-200 overflow-hidden my-6">
-            <div className="px-6 py-4 bg-gradient-to-r from-[var(--brand-primary)] to-[var(--brand-hover)] text-white flex items-center justify-between">
+            <div
+              style={{ backgroundImage: 'var(--brand-store-header)' }}
+              className="px-6 py-4 text-white flex items-center justify-between"
+            >
               <div>
                 <h2 className="text-lg font-extrabold">បំពេញព័ត៌មានកម្មង់ទំនិញ</h2>
-                <p className="text-xs text-orange-100">
+                <p className="text-xs text-white/85">
                   ទិន្នន័យរបស់អ្នកត្រូវបានអ៊ីនគ្រីបផ្ញើជូនតែ {shopProfile?.name} ប៉ុណ្ណោះ
                 </p>
               </div>
@@ -1602,7 +1629,7 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
                       key={method.id}
                       className={`flex items-center justify-between gap-3 p-3 rounded-2xl border cursor-pointer ${
                         checked
-                          ? 'border-[var(--brand-primary)] bg-orange-50/70'
+                          ? 'border-[var(--brand-primary)] bg-[var(--brand-soft)]'
                           : 'border-stone-200'
                       }`}
                     >
@@ -1881,7 +1908,7 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
                         <button
                           type="button"
                           onClick={() => setViewingInvoiceOrder(ord)}
-                          className="text-xs font-bold px-3.5 py-1.5 rounded-xl bg-orange-50 text-[var(--brand-primary)] cursor-pointer"
+                          className="text-xs font-bold px-3.5 py-1.5 rounded-xl bg-[var(--brand-soft)] text-[var(--brand-primary)] border border-[var(--brand-soft-border)] cursor-pointer"
                         >
                           {ord.sentToCustomer && ord.paymentStatus === 'awaiting_payment'
                             ? 'មើលកុងធនាគារ & បាញ់ប្រាក់ →'

@@ -1664,9 +1664,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
   return (
     <div
       style={activeTheme.cssVars}
-      className={`min-h-screen flex flex-col bg-[var(--brand-page-bg)] ${
-        activeTheme.isKhmerStyle ? 'khmer-royal-kbach' : ''
-      }`}
+      className="min-h-screen flex flex-col bg-[var(--brand-page-bg)]"
     >
       <div className="no-print h-1.5 w-full khmer-border-strip" />
 
