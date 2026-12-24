@@ -41,10 +41,10 @@ import {
 import { KhmerLogo } from '../components/KhmerLogo';
 import { InvoiceView } from '../components/InvoiceView';
 import {
-  APP_LOGOS,
   APP_THEMES,
   DEFAULT_DELIVERY_CONFIG,
   EXCHANGE_RATE,
+  INVOICE_STYLES,
   ORDER_STATUS_META,
   PAYMENT_STATUS_META,
   buildInvoiceShareText,
@@ -130,6 +130,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
     brands: [],
     deliveryConfig: DEFAULT_DELIVERY_CONFIG,
     themeId: 'sunset_orange',
+    invoiceStyleId: 'modern_classic',
   });
   const [themeMenuOpen, setThemeMenuOpen] = useState(false);
   const [bankAccount, setBankAccount] = useState({
@@ -251,6 +252,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
           brands: Array.isArray(prof.brands) ? prof.brands : [],
           deliveryConfig: prof.deliveryConfig || DEFAULT_DELIVERY_CONFIG,
           themeId: prof.themeId || 'sunset_orange',
+          invoiceStyleId: prof.invoiceStyleId || 'modern_classic',
         });
         if (prof.deliveryConfig) {
           setDeliveryConfig(prof.deliveryConfig);
@@ -779,10 +781,10 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
     }
   };
 
-  const handleSelectLogoPreset = async (logoPresetId) => {
-    setShopProfile((p) => ({ ...p, logoPresetId, logo: '' }));
+  const handleSelectInvoiceStyle = async (invoiceStyleId) => {
+    setShopProfile((p) => ({ ...p, invoiceStyleId }));
     if (session) {
-      await saveShopProfilePatch({ logoPresetId, logo: '' });
+      await saveShopProfilePatch({ invoiceStyleId });
     }
   };
 
@@ -2392,6 +2394,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
 
                   <InvoiceView
                     order={selectedOrder}
+                    invoiceStyleId={shopProfile?.invoiceStyleId}
                     actionSlot={
                       <button
                         type="button"
@@ -3389,53 +3392,10 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                 </div>
               </div>
 
-              <div className="space-y-3">
+              <div className="space-y-4">
                 <div>
-                  <label className="block text-xs font-bold text-stone-700 mb-1">
-                    ជ្រើសរើសឡូហ្គូកម្មវិធី (៦ ជម្រើស)
-                  </label>
-                  <p className="text-[11px] text-stone-500 mb-2">
-                    ចុចជ្រើសរើសឡូហ្គូណាមួយខាងក្រោម ឬបញ្ចូលរូបផ្ទាល់ខ្លួនពីអាល់ប៊ុម
-                  </p>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-                    {APP_LOGOS.map((item) => {
-                      const selected =
-                        !shopProfile.logo && shopProfile.logoPresetId === item.id;
-                      return (
-                        <button
-                          key={item.id}
-                          type="button"
-                          onClick={() => handleSelectLogoPreset(item.id)}
-                          className={`p-2.5 rounded-2xl border-2 text-left transition cursor-pointer flex items-center gap-2.5 ${
-                            selected
-                              ? 'border-[var(--brand-primary)] bg-amber-50/60 shadow-sm'
-                              : 'border-stone-200 bg-white hover:border-stone-300'
-                          }`}
-                        >
-                          <img
-                            src={item.src}
-                            alt={item.name}
-                            className="w-12 h-12 rounded-xl object-cover border border-stone-200 bg-white shrink-0"
-                          />
-                          <div className="min-w-0">
-                            <div className="text-[11px] font-extrabold text-stone-900 leading-snug line-clamp-2">
-                              {item.name}
-                            </div>
-                            {selected && (
-                              <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-[var(--brand-primary)] mt-0.5">
-                                <CheckCircle2 className="w-3 h-3" /> កំពុងប្រើ
-                              </span>
-                            )}
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-stone-600 mb-1">
-                    ឬជ្រើសរូប Logo ផ្ទាល់ខ្លួនពីអាល់ប៊ុម
+                  <label className="block text-xs font-bold text-stone-600 mb-1.5">
+                    រូបភាព Logo ហាងរបស់អ្នក (ជ្រើសពីអាល់ប៊ុម)
                   </label>
                   <input
                     ref={editShopLogoRef}
@@ -3471,7 +3431,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                         </div>
                       )}
                       <span className="text-xs font-bold text-stone-700">
-                        ចុចជ្រើសរូប Logo ពីអាល់ប៊ុមរបស់អ្នក
+                        ចុចជ្រើសរូប Logo ហាងពីអាល់ប៊ុមរបស់អ្នក
                       </span>
                     </button>
                     {shopProfile.logo && (
@@ -3485,6 +3445,66 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                         លុបរូប
                       </button>
                     )}
+                  </div>
+                </div>
+
+                {/* Invoice Template Style Picker (6 choices) */}
+                <div className="pt-4 border-t border-stone-200 space-y-2.5">
+                  <div>
+                    <h3 className="text-sm font-extrabold text-stone-900 flex items-center gap-1.5">
+                      <FileText className="w-4 h-4 text-[var(--brand-primary)]" />
+                      ជម្រើសទម្រង់វិក្កយបត្រ (៦ ម៉ូត)
+                    </h3>
+                    <p className="text-[11px] text-stone-500 mt-0.5">
+                      ជ្រើសរើសរូបរាងវិក្កយបត្រសម្រាប់បង្ហាញ ផ្ញើជូនអតិថិជន និងបោះពុម្ព (Print / PDF)
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                    {INVOICE_STYLES.map((style) => {
+                      const selected =
+                        (shopProfile.invoiceStyleId || 'modern_classic') ===
+                        style.id;
+                      return (
+                        <button
+                          key={style.id}
+                          type="button"
+                          onClick={() => handleSelectInvoiceStyle(style.id)}
+                          className={`text-left p-3 rounded-2xl border-2 transition cursor-pointer flex flex-col justify-between gap-2 ${
+                            selected
+                              ? 'border-[var(--brand-primary)] bg-amber-50/50 shadow-sm'
+                              : 'border-stone-200 bg-white hover:border-stone-300'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5">
+                              {style.previewColors.map((hex, i) => (
+                                <span
+                                  key={i}
+                                  style={{ backgroundColor: hex }}
+                                  className="w-4 h-4 rounded-md border border-stone-300 shadow-xs"
+                                />
+                              ))}
+                            </div>
+                            {style.isKhmerStyle ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-extrabold">
+                                <Crown className="w-3 h-3" />
+                                ខ្មែរ
+                              </span>
+                            ) : selected ? (
+                              <CheckCircle2 className="w-4 h-4 text-[var(--brand-primary)]" />
+                            ) : null}
+                          </div>
+                          <div>
+                            <div className="text-xs font-extrabold text-stone-900">
+                              {style.name}
+                            </div>
+                            <div className="text-[11px] text-stone-500 mt-0.5 leading-snug">
+                              {style.subtitle}
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
               </div>

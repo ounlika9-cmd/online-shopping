@@ -361,3 +361,52 @@ export const APP_LOGOS = [
 export function getAppLogo(logoPresetId) {
   return APP_LOGOS.find((l) => l.id === logoPresetId) || null;
 }
+
+export const INVOICE_STYLES = [
+  {
+    id: 'modern_classic',
+    name: '១. ទម្រង់ស្តង់ដារ (ទាន់សម័យ)',
+    subtitle: 'ស្អាត ច្បាស់ ទាន់សម័យ ស៊ីនឹងពណ៌អេប',
+    previewColors: ['#FF5000', '#F5F5F4', '#FFFFFF'],
+    isKhmerStyle: false,
+  },
+  {
+    id: 'khmer_heritage',
+    name: '២. រចនាបទខ្មែរ (មាស & ហូល)',
+    subtitle: 'ក្បាលវិក្កយបត្រក្រហមហូល លាយស៊ុមមាសអង្គរ',
+    previewColors: ['#7C151E', '#D4AF37', '#FDF6E9'],
+    isKhmerStyle: true,
+  },
+  {
+    id: 'thermal_pos',
+    name: '៣. កន្ទុយបុងតូច (Receipt / POS)',
+    subtitle: 'ទម្រង់បុងតូចរួម ងាយស្រួលថតផ្ញើ និងបោះពុម្ព',
+    previewColors: ['#1C1917', '#E7E5E4', '#FFFFFF'],
+    isKhmerStyle: false,
+  },
+  {
+    id: 'minimal_bw',
+    name: '៤. សាមញ្ញស-ខ្មៅ (សន្សំទឹកថ្នាំ)',
+    subtitle: 'បន្ទាត់ច្បាស់ គ្មានផ្ទៃពណ៌ក្រាស់ សម្រាប់ព្រីនស-ខ្មៅ',
+    previewColors: ['#18181B', '#FFFFFF', '#E4E4E7'],
+    isKhmerStyle: false,
+  },
+  {
+    id: 'luxury_vip',
+    name: '៥. ខ្មៅមាសប្រណីត (VIP Luxury)',
+    subtitle: 'ក្បាលខ្មៅរលោងលាយមាស កម្រិតហាងប្រេន VIP',
+    previewColors: ['#18181B', '#F59E0B', '#FEF3C7'],
+    isKhmerStyle: false,
+  },
+  {
+    id: 'soft_boutique',
+    name: '៦. បែបហាងសម្ផស្ស (Soft Boutique)',
+    subtitle: 'ផ្ទៃទន់ភ្លន់ ប្រអប់មូលស្អាត ស័ក្តិសមគ្រឿងសម្អាង',
+    previewColors: ['#FDF6E9', '#E4C580', '#FFFFFF'],
+    isKhmerStyle: false,
+  },
+];
+
+export function getInvoiceStyle(styleId) {
+  return INVOICE_STYLES.find((s) => s.id === styleId) || INVOICE_STYLES[0];
+}

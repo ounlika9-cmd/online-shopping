@@ -28,10 +28,19 @@ export function InvoiceView({
   onPrint,
   compact = false,
   actionSlot = null,
+  invoiceStyleId = '',
 }) {
   const [copiedAcc, setCopiedAcc] = useState(false);
 
   if (!order) return null;
+  const activeStyleId =
+    invoiceStyleId || order.shopSnapshot?.invoiceStyleId || 'modern_classic';
+  const isKhmerInv = activeStyleId === 'khmer_heritage';
+  const isThermal = activeStyleId === 'thermal_pos';
+  const isMinimal = activeStyleId === 'minimal_bw';
+  const isLuxury = activeStyleId === 'luxury_vip';
+  const isSoft = activeStyleId === 'soft_boutique';
+
   const statusMeta = ORDER_STATUS_META[order.status] || ORDER_STATUS_META.pending;
   const paymentMeta =
     PAYMENT_STATUS_META[order.paymentStatus] ||
@@ -58,60 +67,175 @@ export function InvoiceView({
   };
 
   return (
-    <div className="print-only-area bg-white rounded-2xl border border-stone-200 shadow-sm overflow-hidden">
-      {/* Top Khmer decorative strip */}
-      <div className="h-2 w-full khmer-border-strip" />
+    <div
+      className={`print-only-area bg-white overflow-hidden ${
+        isThermal
+          ? 'max-w-md mx-auto rounded-xl border-2 border-dashed border-stone-400 shadow-sm font-mono'
+          : isKhmerInv
+            ? 'rounded-2xl border-2 border-[#D4AF37]/80 shadow-sm'
+            : isMinimal
+              ? 'rounded-none border border-stone-800'
+              : isLuxury
+                ? 'rounded-2xl border border-amber-400/60 shadow-md'
+                : 'rounded-2xl border border-stone-200 shadow-sm'
+      }`}
+    >
+      {/* Top decorative strip (hidden on minimal/thermal/dark/khmer banner styles) */}
+      {!isThermal && !isMinimal && !isKhmerInv && !isLuxury && (
+        <div className="h-2 w-full khmer-border-strip" />
+      )}
 
-      <div className={compact ? 'p-4 sm:p-5' : 'p-5 sm:p-7 print:p-5'}>
-        {/* Invoice Header */}
-        <div className="flex flex-col sm:flex-row print:flex-row sm:items-start print:items-start justify-between gap-4 pb-4 border-b border-dashed border-stone-300">
-          <div className="flex items-start gap-3 flex-1 min-w-0">
+      {/* Custom Header Banner for Khmer Heritage or Luxury VIP */}
+      {(isKhmerInv || isLuxury) && (
+        <div
+          style={
+            isKhmerInv
+              ? {
+                  backgroundImage:
+                    'linear-gradient(135deg, #450A0F 0%, #7C151E 60%, #9A6B16 100%)',
+                }
+              : {
+                  backgroundImage:
+                    'linear-gradient(135deg, #09090B 0%, #18181B 60%, #78350F 100%)',
+                }
+          }
+          className={`px-5 py-4 text-white flex flex-col sm:flex-row print:flex-row sm:items-center print:items-center justify-between gap-3 ${
+            isKhmerInv ? 'border-b-2 border-[#D4AF37]' : 'border-b border-amber-500/40'
+          }`}
+        >
+          <div className="flex items-center gap-3 min-w-0">
             <img
               src={order.shopSnapshot?.logo || '/app-logo.png'}
               alt={order.shopSnapshot?.name || 'ហាងខ្មែរ'}
-              className="w-14 h-14 rounded-2xl object-cover border border-stone-200 shadow-xs shrink-0 bg-white"
+              className="w-12 h-12 rounded-xl object-cover border border-amber-300/70 bg-white shrink-0"
             />
             <div className="min-w-0">
-              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[var(--brand-soft)] border border-[var(--brand-soft-border)] text-[var(--brand-primary)] text-[11px] font-bold mb-1.5">
-                <FileText className="w-3 h-3" />
-                វិក្កយបត្រស្វ័យប្រវត្តិ (AUTO INVOICE)
+              <div className="text-[10px] font-bold tracking-wider text-amber-200 uppercase">
+                {isKhmerInv
+                  ? '✦ វិក្កយបត្រហាងកូនខ្មែរ (AUTO INVOICE) ✦'
+                  : 'VIP AUTO INVOICE'}
               </div>
-              <h2 className="text-lg sm:text-xl print:text-xl font-extrabold text-stone-900 leading-snug">
-                {order.shopSnapshot?.name || 'ហាងកូនខ្មែរ · HANG KON KHMER'}
+              <h2 className="text-lg font-extrabold text-white truncate">
+                {order.shopSnapshot?.name || 'ហាងខ្មែរ'}
               </h2>
-              <p className="text-xs text-stone-500 mt-0.5">
-                {order.shopSnapshot?.address || 'រាជធានីភ្នំពេញ ព្រះរាជាណាចក្រកម្ពុជា'}
+              <p className="text-[11px] text-amber-100/85 truncate">
+                {order.shopSnapshot?.address || ''}
                 {order.shopSnapshot?.phone ? ` · Tel: ${order.shopSnapshot.phone}` : ''}
               </p>
             </div>
           </div>
-
           <div className="text-left sm:text-right print:text-right shrink-0">
-            <div className="text-[11px] uppercase tracking-wider text-stone-400 font-bold">
-              លេខវិក្កយបត្រ / Invoice No.
+            <div className="text-[10px] text-amber-200/80 uppercase font-bold">
+              INVOICE NO.
             </div>
-            <div className="text-lg sm:text-xl print:text-lg font-extrabold text-[var(--brand-primary)] font-mono">
+            <div className="text-lg font-extrabold text-amber-300 font-mono">
               {order.invoiceNumber}
             </div>
-            <div className="flex items-center sm:justify-end print:justify-end gap-1.5 text-xs text-stone-500 mt-0.5">
-              <Calendar className="w-3.5 h-3.5" />
-              <span>{formatKhmerDate(order.createdAt)}</span>
-            </div>
-            <div className="mt-1.5">
-              <span
-                className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${statusMeta.color}`}
-              >
-                <span className={`w-1.5 h-1.5 rounded-full ${statusMeta.dot}`} />
-                {statusMeta.label}
-              </span>
+            <div className="text-[11px] text-white/80">
+              {formatKhmerDate(order.createdAt)}
             </div>
           </div>
         </div>
+      )}
+
+      <div className={compact ? 'p-4 sm:p-5' : isThermal ? 'p-4 sm:p-5' : 'p-5 sm:p-7 print:p-5'}>
+        {/* Standard / Thermal / Minimal / Soft Invoice Header */}
+        {!isKhmerInv && !isLuxury && (
+          <div
+            className={`pb-4 border-b border-dashed border-stone-300 ${
+              isThermal
+                ? 'text-center space-y-2'
+                : isSoft
+                  ? 'flex flex-col sm:flex-row print:flex-row sm:items-start print:items-start justify-between gap-4 bg-[var(--brand-soft)] -mx-5 sm:-mx-7 print:-mx-5 -mt-5 sm:-mt-7 print:-mt-5 px-5 sm:px-7 print:px-5 pt-5 mb-4 border-b border-[var(--brand-soft-border)]'
+                  : 'flex flex-col sm:flex-row print:flex-row sm:items-start print:items-start justify-between gap-4'
+            }`}
+          >
+            <div
+              className={`flex ${
+                isThermal ? 'flex-col items-center' : 'items-start gap-3 flex-1 min-w-0'
+              }`}
+            >
+              <img
+                src={order.shopSnapshot?.logo || '/app-logo.png'}
+                alt={order.shopSnapshot?.name || 'ហាងខ្មែរ'}
+                className={`${
+                  isThermal ? 'w-12 h-12 mb-1' : 'w-14 h-14'
+                } rounded-2xl object-cover border border-stone-200 shadow-xs shrink-0 bg-white`}
+              />
+              <div className="min-w-0">
+                {!isThermal && (
+                  <div
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold mb-1.5 ${
+                      isMinimal
+                        ? 'bg-white border border-stone-800 text-stone-900'
+                        : 'bg-[var(--brand-soft)] border border-[var(--brand-soft-border)] text-[var(--brand-primary)]'
+                    }`}
+                  >
+                    <FileText className="w-3 h-3" />
+                    វិក្កយបត្រស្វ័យប្រវត្តិ (AUTO INVOICE)
+                  </div>
+                )}
+                <h2 className="text-lg sm:text-xl print:text-xl font-extrabold text-stone-900 leading-snug">
+                  {order.shopSnapshot?.name || 'ហាងកូនខ្មែរ · HANG KON KHMER'}
+                </h2>
+                <p className="text-xs text-stone-500 mt-0.5">
+                  {order.shopSnapshot?.address || 'រាជធានីភ្នំពេញ ព្រះរាជាណាចក្រកម្ពុជា'}
+                  {order.shopSnapshot?.phone ? ` · Tel: ${order.shopSnapshot.phone}` : ''}
+                </p>
+              </div>
+            </div>
+
+            <div
+              className={`${
+                isThermal ? 'text-center pt-1' : 'text-left sm:text-right print:text-right shrink-0'
+              }`}
+            >
+              <div className="text-[11px] uppercase tracking-wider text-stone-400 font-bold">
+                លេខវិក្កយបត្រ / Invoice No.
+              </div>
+              <div
+                className={`text-lg sm:text-xl print:text-lg font-extrabold font-mono ${
+                  isMinimal || isThermal
+                    ? 'text-stone-900'
+                    : 'text-[var(--brand-primary)]'
+                }`}
+              >
+                {order.invoiceNumber}
+              </div>
+              <div
+                className={`flex items-center gap-1.5 text-xs text-stone-500 mt-0.5 ${
+                  isThermal ? 'justify-center' : 'sm:justify-end print:justify-end'
+                }`}
+              >
+                <Calendar className="w-3.5 h-3.5" />
+                <span>{formatKhmerDate(order.createdAt)}</span>
+              </div>
+              <div className="mt-1.5">
+                <span
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${statusMeta.color}`}
+                >
+                  <span className={`w-1.5 h-1.5 rounded-full ${statusMeta.dot}`} />
+                  {statusMeta.label}
+                </span>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Customer & Delivery Info Grid (Side-by-side on Print & Desktop) */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 print:grid-cols-2 gap-3.5 py-4 border-b border-stone-200">
+        <div
+          className={`grid gap-3.5 py-4 border-b border-stone-200 ${
+            isThermal ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-2 print:grid-cols-2'
+          }`}
+        >
           {/* Customer Box */}
-          <div className="rounded-xl bg-stone-50 p-3.5 border border-stone-200/80 flex flex-col justify-between">
+          <div
+            className={`rounded-xl p-3.5 flex flex-col justify-between ${
+              isMinimal || isThermal
+                ? 'bg-white border border-stone-300'
+                : 'bg-stone-50 border border-stone-200/80'
+            }`}
+          >
             <div>
               <div className="text-[11px] font-bold text-stone-400 uppercase mb-1.5">
                 ព័ត៌មានអតិថិជន (Customer)
@@ -140,7 +264,13 @@ export function InvoiceView({
           </div>
 
           {/* Delivery Box */}
-          <div className="rounded-xl bg-[var(--brand-soft)] p-3.5 border border-[var(--brand-soft-border)] flex flex-col justify-between">
+          <div
+            className={`rounded-xl p-3.5 flex flex-col justify-between ${
+              isMinimal || isThermal
+                ? 'bg-white border border-stone-300'
+                : 'bg-[var(--brand-soft)] border border-[var(--brand-soft-border)]'
+            }`}
+          >
             <div>
               <div className="text-[11px] font-bold text-[var(--brand-primary)] uppercase mb-1.5 flex items-center gap-1.5">
                 <Truck className="w-3.5 h-3.5" />
@@ -182,9 +312,23 @@ export function InvoiceView({
             </h3>
           </div>
 
-          <div className="overflow-x-auto rounded-xl border border-stone-200">
+          <div
+            className={`overflow-x-auto rounded-xl border ${
+              isMinimal || isThermal ? 'border-stone-400' : 'border-stone-200'
+            }`}
+          >
             <table className="w-full text-sm text-left">
-              <thead className="bg-stone-100/90 text-stone-600 text-xs font-bold">
+              <thead
+                className={`text-xs font-bold ${
+                  isKhmerInv
+                    ? 'bg-[#FDF6E9] text-[#7C151E] border-b border-[#E4C580]'
+                    : isLuxury
+                      ? 'bg-stone-900 text-amber-300'
+                      : isMinimal || isThermal
+                        ? 'bg-white text-stone-900 border-b border-stone-400'
+                        : 'bg-stone-100/90 text-stone-600'
+                }`}
+              >
                 <tr>
                   <th className="py-2.5 px-3 w-10 text-center">ល.រ</th>
                   <th className="py-2.5 px-3">ឈ្មោះទំនិញ & ជម្រើស</th>

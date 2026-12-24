@@ -670,6 +670,7 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
             shopProfile.logo ||
             getAppLogo(shopProfile.logoPresetId)?.src ||
             '/app-logo.png',
+          invoiceStyleId: shopProfile.invoiceStyleId || 'modern_classic',
         },
         customer: {
           name: customerName.trim(),
@@ -1754,7 +1755,11 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
               </button>
             </div>
             <div className="max-h-[60vh] overflow-y-auto">
-              <InvoiceView order={placedOrder} compact />
+              <InvoiceView
+                order={placedOrder}
+                compact
+                invoiceStyleId={shopProfile?.invoiceStyleId}
+              />
             </div>
             <div className="flex justify-end">
               <button
@@ -1800,7 +1805,11 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
                   >
                     ← ត្រឡប់ទៅបញ្ជីការកម្មង់
                   </button>
-                  <InvoiceView order={viewingInvoiceOrder} compact />
+                  <InvoiceView
+                    order={viewingInvoiceOrder}
+                    compact
+                    invoiceStyleId={shopProfile?.invoiceStyleId}
+                  />
                   {viewingInvoiceOrder.bankInfo &&
                     viewingInvoiceOrder.paymentStatus !== 'paid' && (
                       <div className="rounded-2xl bg-amber-50/70 border border-amber-200 p-4 space-y-3">
@@ -1955,7 +1964,11 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
             </div>
 
             <div className="max-h-[60vh] overflow-y-auto space-y-4">
-              <InvoiceView order={receivedInvoiceOrder} compact />
+              <InvoiceView
+                order={receivedInvoiceOrder}
+                compact
+                invoiceStyleId={shopProfile?.invoiceStyleId}
+              />
               {receivedInvoiceOrder.bankInfo &&
                 receivedInvoiceOrder.paymentStatus !== 'paid' && (
                   <div className="rounded-2xl bg-amber-50/70 border border-amber-200 p-4 space-y-3">
