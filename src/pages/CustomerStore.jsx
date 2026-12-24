@@ -669,7 +669,7 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
           logo:
             shopProfile.logo ||
             getAppLogo(shopProfile.logoPresetId)?.src ||
-            '',
+            '/app-logo.png',
         },
         customer: {
           name: customerName.trim(),

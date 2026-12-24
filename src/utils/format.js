@@ -308,6 +308,13 @@ export function getAppTheme(themeId) {
 
 export const APP_LOGOS = [
   {
+    id: 'app_official',
+    name: 'ហាងខ្មែរ (ឡូហ្គូផ្លូវការ)',
+    subtitle: 'ឡូហ្គូដើមផ្លូវការរបស់កម្មវិធី',
+    src: '/app-logo.png',
+    isKhmerStyle: true,
+  },
+  {
     id: 'logo_1',
     name: '១. អង្គររាជ្យ & កាបូបហូល',
     subtitle: 'ប្រាសាទអង្គរ & ក្បាច់មាសប្រពៃណីខ្មែរ',

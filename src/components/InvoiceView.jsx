@@ -66,13 +66,11 @@ export function InvoiceView({
         {/* Invoice Header */}
         <div className="flex flex-col sm:flex-row print:flex-row sm:items-start print:items-start justify-between gap-4 pb-4 border-b border-dashed border-stone-300">
           <div className="flex items-start gap-3 flex-1 min-w-0">
-            {order.shopSnapshot?.logo && (
-              <img
-                src={order.shopSnapshot.logo}
-                alt={order.shopSnapshot.name}
-                className="w-14 h-14 rounded-2xl object-cover border border-stone-200 shadow-xs shrink-0 bg-white"
-              />
-            )}
+            <img
+              src={order.shopSnapshot?.logo || '/app-logo.png'}
+              alt={order.shopSnapshot?.name || 'ហាងខ្មែរ'}
+              className="w-14 h-14 rounded-2xl object-cover border border-stone-200 shadow-xs shrink-0 bg-white"
+            />
             <div className="min-w-0">
               <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[var(--brand-soft)] border border-[var(--brand-soft-border)] text-[var(--brand-primary)] text-[11px] font-bold mb-1.5">
                 <FileText className="w-3 h-3" />
