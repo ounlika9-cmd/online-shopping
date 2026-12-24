@@ -10,7 +10,14 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="ហាងកូនខ្មែរ" />
-    <link rel="manifest" href="/manifest.json" />
+    <script>
+      if (!window.location.pathname.startsWith('/shop/')) {
+        var manifestLink = document.createElement('link');
+        manifestLink.rel = 'manifest';
+        manifestLink.href = '/manifest.json';
+        document.head.appendChild(manifestLink);
+      }
+    </script>
     <link rel="apple-touch-icon" href="/app-logo.png" />
     <link rel="icon" type="image/png" href="/app-logo.png" />
     <title>ហាងកូនខ្មែរ - Hang Kon Khmer | Online Shop</title>

@@ -64,12 +64,40 @@ const ICON_MAP = {
   Coffee,
 };
 
-function parseHashKeys() {
+function parseHashKeys(shopSlug = '') {
   const raw = window.location.hash.replace(/^#/, '');
   const params = new URLSearchParams(raw);
+  let catalogKeyB64Url = params.get('k') || '';
+  const orderKeyB64Url = params.get('ok') || '';
+  const storageKey = shopSlug ? `pkk_e2ee_buyer_shop_key_${shopSlug}` : '';
+
+  if (catalogKeyB64Url && storageKey) {
+    try {
+      localStorage.setItem(storageKey, catalogKeyB64Url);
+    } catch {
+      // ignore
+    }
+  } else if (!catalogKeyB64Url && storageKey) {
+    try {
+      const saved = localStorage.getItem(storageKey) || '';
+      if (saved) {
+        catalogKeyB64Url = saved;
+        const nextHash = new URLSearchParams(raw);
+        nextHash.set('k', saved);
+        window.history.replaceState(
+          null,
+          '',
+          `${window.location.pathname}${window.location.search}#${nextHash.toString()}`
+        );
+      }
+    } catch {
+      // ignore
+    }
+  }
+
   return {
-    catalogKeyB64Url: params.get('k') || '',
-    orderKeyB64Url: params.get('ok') || '',
+    catalogKeyB64Url,
+    orderKeyB64Url,
   };
 }
 
@@ -271,7 +299,7 @@ function BulkQtyControl({ quantity, onChange, unitLabel = '', compact = false })
 }
 
 export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHome }) {
-  const [hashKeys, setHashKeys] = useState(parseHashKeys);
+  const [hashKeys, setHashKeys] = useState(() => parseHashKeys(shopSlug));
   const [shopMeta, setShopMeta] = useState(null); // { id, slug, publicKeyJwk }
   const [shopProfile, setShopProfile] = useState(null);
   const [products, setProducts] = useState([]);
@@ -387,10 +415,16 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
   ]);
 
   useEffect(() => {
-    const onHash = () => setHashKeys(parseHashKeys());
+    // Ensure Add to Home Screen on a customer shop URL opens this shop link, not Seller "/"
+    document.querySelectorAll("link[rel='manifest']").forEach((el) => el.remove());
+  }, []);
+
+  useEffect(() => {
+    setHashKeys(parseHashKeys(shopSlug));
+    const onHash = () => setHashKeys(parseHashKeys(shopSlug));
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
-  }, []);
+  }, [shopSlug]);
 
   useEffect(() => {
     localStorage.setItem(cartStorageKey, JSON.stringify(cart));
@@ -413,6 +447,11 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
   }, [activeTheme]);
 
   useEffect(() => {
+    if (shopProfile?.name) {
+      document.title = shopProfile.name;
+      let appleTitle = document.querySelector("meta[name='apple-mobile-web-app-title']");
+      if (appleTitle) appleTitle.setAttribute('content', shopProfile.name);
+    }
     const resolvedIcon =
       shopProfile?.logo || getAppLogo(shopProfile?.logoPresetId)?.src;
     if (!resolvedIcon) return;
@@ -423,7 +462,9 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
       document.head.appendChild(link);
     }
     link.href = resolvedIcon;
-  }, [shopProfile?.logo, shopProfile?.logoPresetId]);
+    let appleIcon = document.querySelector("link[rel='apple-touch-icon']");
+    if (appleIcon) appleIcon.href = resolvedIcon;
+  }, [shopProfile?.name, shopProfile?.logo, shopProfile?.logoPresetId]);
 
   const showToast = (msg) => {
     setToastMsg(msg);
