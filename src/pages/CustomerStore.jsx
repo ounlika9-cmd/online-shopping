@@ -27,6 +27,7 @@ import {
   Send,
   Lock,
   Package,
+  User,
 } from 'lucide-react';
 import { KhmerLogo } from '../components/KhmerLogo';
 import { InvoiceView } from '../components/InvoiceView';
@@ -295,6 +296,13 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
 
   const [cartOpen, setCartOpen] = useState(false);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const [profileModalOpen, setProfileModalOpen] = useState(false);
+  const [profileDraft, setProfileDraft] = useState({
+    name: '',
+    phone: '',
+    province: 'ភ្នំពេញ',
+    address: '',
+  });
   const [ordersModalOpen, setOrdersModalOpen] = useState(false);
   const [placedOrder, setPlacedOrder] = useState(null);
   const [viewingInvoiceOrder, setViewingInvoiceOrder] = useState(null);
@@ -741,6 +749,33 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
     setSelectedVariant(product.variants?.[0] || 'ស្តង់ដារ');
     setSelectedBuyUnit('piece');
     setModalQty(1);
+  };
+
+  const openProfileModal = () => {
+    setProfileDraft({
+      name: customerName || '',
+      phone: customerPhone || '',
+      province: customerProvince || 'ភ្នំពេញ',
+      address: customerAddress || '',
+    });
+    setProfileModalOpen(true);
+  };
+
+  const handleSaveProfile = (e) => {
+    e.preventDefault();
+    const cleanName = profileDraft.name.trim();
+    const cleanPhone = profileDraft.phone.trim();
+    const cleanAddress = profileDraft.address.trim();
+    setCustomerName(cleanName);
+    setCustomerPhone(cleanPhone);
+    setCustomerProvince(profileDraft.province || 'ភ្នំពេញ');
+    setCustomerAddress(cleanAddress);
+    setProfileModalOpen(false);
+    showToast(
+      cleanName
+        ? `បានរក្សាទុកឈ្មោះអតិថិជន "${cleanName}" រួចរាល់!`
+        : 'បានសម្អាតព័ត៌មានអតិថិជន'
+    );
   };
 
   const formatCartVariant = (baseVar, buyUnitOpt) => {
@@ -1343,7 +1378,23 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
             </div>
           </div>
 
-          <div className="order-2 lg:order-3 flex items-center gap-2 sm:gap-3">
+          <div className="order-2 lg:order-3 flex items-center gap-2 sm:gap-2.5">
+            <button
+              type="button"
+              onClick={openProfileModal}
+              title="កំណត់ឈ្មោះ & ព័ត៌មានអតិថិជន"
+              className={`relative flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl transition text-xs sm:text-sm font-semibold cursor-pointer ${
+                customerName.trim()
+                  ? 'bg-emerald-500/25 hover:bg-emerald-500/35 border border-emerald-200/50 text-white'
+                  : 'bg-amber-300/20 hover:bg-amber-300/30 border border-amber-200/50 text-amber-100'
+              }`}
+            >
+              <User className="w-4 h-4 shrink-0" />
+              <span className="max-w-[96px] sm:max-w-[140px] truncate">
+                {customerName.trim() ? customerName.trim() : 'ឈ្មោះអតិថិជន'}
+              </span>
+            </button>
+
             <button
               type="button"
               onClick={() => setOrdersModalOpen(true)}
@@ -1443,6 +1494,33 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
                     : 'សេវាដឹកជញ្ជូនរហ័សទាន់ចិត្ត ទូទាំង ២៥ ខេត្ត-ក្រុង!'}
                 </p>
               </div>
+            </div>
+
+            <div className="pt-3 border-t border-stone-100 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center justify-center shrink-0">
+                  <User className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-xs font-extrabold text-stone-900 truncate">
+                    {customerName.trim()
+                      ? `អតិថិជន: ${customerName.trim()}`
+                      : 'កំណត់ឈ្មោះអតិថិជន'}
+                  </div>
+                  <div className="text-[11px] text-stone-500 truncate">
+                    {customerPhone.trim()
+                      ? `${customerPhone.trim()} · ${customerProvince}`
+                      : 'រក្សាទុកឈ្មោះ & លេខទូរស័ព្ទកុំឱ្យវាយឡើងវិញ'}
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={openProfileModal}
+                className="shrink-0 px-3 py-1.5 rounded-xl bg-[var(--brand-soft)] hover:bg-[var(--brand-primary)] text-[var(--brand-primary)] hover:text-white border border-[var(--brand-soft-border)] text-xs font-extrabold transition cursor-pointer"
+              >
+                {customerName.trim() ? 'កែប្រែ' : 'កំណត់ឈ្មោះ'}
+              </button>
             </div>
           </div>
         </section>
@@ -2461,6 +2539,143 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
                 បិទ
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Customer Profile / Name Setup Modal */}
+      {profileModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-3xl max-w-md w-full shadow-2xl border border-stone-200 overflow-hidden my-6">
+            <div
+              style={{ backgroundImage: 'var(--brand-store-header)' }}
+              className="px-5 py-4 text-white flex items-center justify-between"
+            >
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-white/20 flex items-center justify-center">
+                  <User className="w-5 h-5" />
+                </div>
+                <div>
+                  <h2 className="text-base font-extrabold">
+                    កំណត់ឈ្មោះ & ព័ត៌មានអតិថិជន
+                  </h2>
+                  <p className="text-[11px] text-white/85">
+                    រក្សាទុកក្នុងទូរស័ព្ទម្ដង កម្មង់លើកក្រោយមិនបាច់វាយឡើងវិញទេ
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setProfileModalOpen(false)}
+                className="w-8 h-8 rounded-full bg-white/20 flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveProfile} className="p-5 space-y-3.5">
+              <div>
+                <label className="block text-xs font-bold text-stone-700 mb-1">
+                  ឈ្មោះអតិថិជន *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={profileDraft.name}
+                  onChange={(e) =>
+                    setProfileDraft((d) => ({ ...d, name: e.target.value }))
+                  }
+                  placeholder="បញ្ចូលឈ្មោះរបស់អ្នក..."
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 text-sm"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-stone-700 mb-1">
+                  លេខទូរស័ព្ទ *
+                </label>
+                <input
+                  type="tel"
+                  required
+                  value={profileDraft.phone}
+                  onChange={(e) =>
+                    setProfileDraft((d) => ({ ...d, phone: e.target.value }))
+                  }
+                  placeholder="0xx xxx xxx"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 text-sm"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-stone-700 mb-1">
+                  ខេត្ត / ក្រុង
+                </label>
+                <select
+                  value={profileDraft.province}
+                  onChange={(e) =>
+                    setProfileDraft((d) => ({ ...d, province: e.target.value }))
+                  }
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 text-sm bg-white"
+                >
+                  {CAMBODIA_PROVINCES.map((p) => (
+                    <option key={p} value={p}>
+                      {p}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-stone-700 mb-1">
+                  អាសយដ្ឋានដឹកជញ្ជូន
+                </label>
+                <input
+                  type="text"
+                  value={profileDraft.address}
+                  onChange={(e) =>
+                    setProfileDraft((d) => ({ ...d, address: e.target.value }))
+                  }
+                  placeholder="ផ្ទះលេខ / ផ្លូវ / សង្កាត់ / ខណ្ឌ..."
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 text-sm"
+                />
+              </div>
+
+              <div className="pt-2 flex items-center justify-between gap-2">
+                {(customerName || customerPhone || customerAddress) ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCustomerName('');
+                      setCustomerPhone('');
+                      setCustomerProvince('ភ្នំពេញ');
+                      setCustomerAddress('');
+                      setProfileModalOpen(false);
+                      showToast('បានលុបព័ត៌មានអតិថិជនចាស់រួចរាល់');
+                    }}
+                    className="px-3 py-2.5 rounded-xl border border-rose-200 text-rose-600 text-xs font-bold hover:bg-rose-50 cursor-pointer"
+                  >
+                    សម្អាតព័ត៌មាន
+                  </button>
+                ) : (
+                  <span />
+                )}
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setProfileModalOpen(false)}
+                    className="px-4 py-2.5 rounded-xl bg-stone-100 text-stone-700 text-xs font-bold cursor-pointer"
+                  >
+                    បោះបង់
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-[var(--brand-primary)] to-[var(--brand-hover)] text-white text-xs font-extrabold shadow cursor-pointer"
+                  >
+                    រក្សាទុកឈ្មោះ ✓
+                  </button>
+                </div>
+              </div>
+            </form>
           </div>
         </div>
       )}
