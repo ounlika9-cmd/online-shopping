@@ -80,6 +80,17 @@ import {
 
 const SESSION_KEY = 'pkk_e2ee_seller_session';
 
+function urlBase64ToUint8Array(base64String) {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const rawData = window.atob(base64);
+  const outputArray = new Uint8Array(rawData.length);
+  for (let i = 0; i < rawData.length; ++i) {
+    outputArray[i] = rawData.charCodeAt(i);
+  }
+  return outputArray;
+}
+
 export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
   // Unlocked zero-knowledge session (persisted in localStorage so Add to Home Screen stays logged in permanently)
   const [session, setSession] = useState(() => {
@@ -152,6 +163,8 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
   const [soundEnabled, setSoundEnabled] = useState(true);
   const soundEnabledRef = useRef(true);
   soundEnabledRef.current = soundEnabled;
+  const [pushStatus, setPushStatus] = useState('checking'); // 'checking' | 'unsupported' | 'prompt' | 'granted' | 'denied'
+  const [enablingPush, setEnablingPush] = useState(false);
 
   const [sseConnected, setSseConnected] = useState(false);
   const [bellPopupOpen, setBellPopupOpen] = useState(false);
@@ -243,17 +256,19 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
     const catalogKey = await importAesKeyB64Url(activeSession.catalogKeyB64Url);
     const sellerSecretKey = await importAesKeyB64Url(activeSession.sellerSecretKeyB64Url);
 
+    let parsedProf = null;
     if (rawShop?.encryptedProfile) {
       const prof = await decryptJson(catalogKey, rawShop.encryptedProfile);
       if (prof) {
-        setShopProfile({
+        parsedProf = {
           ...prof,
           logoPresetId: prof.logoPresetId || '',
           brands: Array.isArray(prof.brands) ? prof.brands : [],
           deliveryConfig: prof.deliveryConfig || DEFAULT_DELIVERY_CONFIG,
           themeId: prof.themeId || 'sunset_orange',
           invoiceStyleId: prof.invoiceStyleId || 'modern_classic',
-        });
+        };
+        setShopProfile(parsedProf);
         if (prof.deliveryConfig) {
           setDeliveryConfig(prof.deliveryConfig);
         }
@@ -261,7 +276,30 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
     }
     if (rawShop?.encryptedBankAccount) {
       const bank = await decryptJson(sellerSecretKey, rawShop.encryptedBankAccount);
-      if (bank) setBankAccount(bank);
+      if (bank) {
+        setBankAccount(bank);
+        // Auto-sync Seller's encrypted QR/Bank for instant buyer checkout if not yet synced
+        if (
+          parsedProf &&
+          !parsedProf.publicBankAccount &&
+          (bank.qrImage || bank.accountNumber)
+        ) {
+          const syncedProfile = { ...parsedProf, publicBankAccount: bank };
+          setShopProfile(syncedProfile);
+          encryptJson(catalogKey, syncedProfile)
+            .then((encryptedProfile) =>
+              fetch('/api/seller/shop', {
+                method: 'PATCH',
+                headers: {
+                  'Content-Type': 'application/json',
+                  Authorization: `Bearer ${activeSession.sessionToken}`,
+                },
+                body: JSON.stringify({ encryptedProfile }),
+              })
+            )
+            .catch(() => {});
+        }
+      }
     }
 
     const decryptedProducts = [];
@@ -432,6 +470,27 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                 customer: body.customer,
                 grandTotal: body.grandTotal,
               });
+              if (
+                typeof Notification !== 'undefined' &&
+                Notification.permission === 'granted' &&
+                document.hidden &&
+                'serviceWorker' in navigator
+              ) {
+                navigator.serviceWorker.ready
+                  .then((reg) =>
+                    reg.showNotification(
+                      `🔔 បាន Order ពីឈ្មោះ ${body.customer?.name || 'អតិថិជន'}`,
+                      {
+                        body: `សរុប ${formatUSD(body.grandTotal)} · ចុចដើម្បីមើលអីវ៉ាន់ & វិក្កយបត្រ`,
+                        icon: '/app-logo.png',
+                        vibrate: [250, 100, 250],
+                        tag: firstRaw.invoiceNumber,
+                        renotify: true,
+                      }
+                    )
+                  )
+                  .catch(() => {});
+              }
             }
           } catch {
             // ignore
@@ -548,19 +607,20 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
         sellerSecretKeyB64Url,
       });
 
-      const profilePayload = {
-        name: regName.trim(),
-        tagline: regTagline.trim() || 'ទំនិញគុណភាពល្អ និងសេវាកម្មរហ័សទាន់ចិត្ត',
-        phone: regPhone.trim(),
-        address: regAddress.trim(),
-        logo: regLogo,
-      };
       const bankPayload = {
         bankName: regBankName.trim() || 'ABA Bank',
         accountName: regName.trim(),
         accountNumber: '',
         qrImage: regQrImage,
         note: 'សូមស្កេន QR Code ខាងលើដើម្បីបាញ់ប្រាក់ រួចផ្ញើស្លីបបាញ់ប្រាក់មកវិញ',
+      };
+      const profilePayload = {
+        name: regName.trim(),
+        tagline: regTagline.trim() || 'ទំនិញគុណភាពល្អ និងសេវាកម្មរហ័សទាន់ចិត្ត',
+        phone: regPhone.trim(),
+        address: regAddress.trim(),
+        logo: regLogo,
+        publicBankAccount: bankPayload,
       };
 
       const encryptedProfile = await encryptJson(catalogKey, profilePayload);
@@ -770,6 +830,84 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
       await saveShopProfilePatch({ brands: nextBrands });
     } finally {
       setSavingBrands(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!session?.shopId) return;
+    if (
+      !('Notification' in window) ||
+      !('serviceWorker' in navigator) ||
+      !('PushManager' in window)
+    ) {
+      setPushStatus('unsupported');
+      return;
+    }
+    navigator.serviceWorker
+      .register('/sw.js')
+      .then(async (reg) => {
+        if (Notification.permission === 'denied') {
+          setPushStatus('denied');
+          return;
+        }
+        const sub = await reg.pushManager.getSubscription();
+        if (sub && Notification.permission === 'granted') {
+          setPushStatus('granted');
+          fetch('/api/seller/push-subscribe', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${session.sessionToken}`,
+            },
+            body: JSON.stringify({ subscription: sub.toJSON() }),
+          }).catch(() => {});
+        } else {
+          setPushStatus('prompt');
+        }
+      })
+      .catch(() => setPushStatus('unsupported'));
+  }, [session?.shopId, session?.sessionToken]);
+
+  const enableBackgroundPush = async () => {
+    if (!session?.sessionToken) return;
+    if (!('Notification' in window) || !('serviceWorker' in navigator)) return;
+    setEnablingPush(true);
+    try {
+      const perm = await Notification.requestPermission();
+      if (perm !== 'granted') {
+        setPushStatus(perm === 'denied' ? 'denied' : 'prompt');
+        return;
+      }
+      const reg = await navigator.serviceWorker.register('/sw.js');
+      await navigator.serviceWorker.ready;
+      const keyRes = await fetch('/api/push/vapid-public-key');
+      const keyData = await keyRes.json();
+      if (!keyData.publicKey) return;
+      let sub = await reg.pushManager.getSubscription();
+      if (!sub) {
+        sub = await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(keyData.publicKey),
+        });
+      }
+      await fetch('/api/seller/push-subscribe', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.sessionToken}`,
+        },
+        body: JSON.stringify({ subscription: sub.toJSON() }),
+      });
+      setPushStatus('granted');
+      playOrderBell();
+      reg.showNotification('🔔 បានបើកកណ្តឹងដំណឹងក្រៅអេបរួចរាល់!', {
+        body: 'ទោះមិននៅក្នុងអេប ក៏អ្នកនឹងទទួលដំណឹងពេលអតិថិជនកម្មង់ដែរ។',
+        icon: '/app-logo.png',
+      }).catch(() => {});
+    } catch (err) {
+      console.error('Push enable error:', err);
+    } finally {
+      setEnablingPush(false);
     }
   };
 
@@ -1259,20 +1397,24 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
         bankInfo: { ...bankAccount },
         sentAt,
       });
+      const updatedProfile = { ...shopProfile, publicBankAccount: { ...bankAccount } };
+      const catalogKey = await importAesKeyB64Url(session.catalogKeyB64Url);
+      const encryptedProfile = await encryptJson(catalogKey, updatedProfile);
       const encryptedBankAccount = await encryptJson(
         sellerSecretKey,
         bankAccount
       );
 
-      // Save default bank account encrypted for seller + send wrapped payload for customer
+      // Save default bank account encrypted for seller + buyer-accessible QR copy + send wrapped payload
       await fetch('/api/seller/shop', {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${session.sessionToken}`,
         },
-        body: JSON.stringify({ encryptedBankAccount }),
+        body: JSON.stringify({ encryptedProfile, encryptedBankAccount }),
       });
+      setShopProfile(updatedProfile);
 
       const res = await fetch(
         `/api/seller/orders/${selectedOrder.id}/send-invoice`,
@@ -1334,7 +1476,8 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
       const sellerSecretKey = await importAesKeyB64Url(
         session.sellerSecretKeyB64Url
       );
-      const encryptedProfile = await encryptJson(catalogKey, shopProfile);
+      const nextProfile = { ...shopProfile, publicBankAccount: { ...bankAccount } };
+      const encryptedProfile = await encryptJson(catalogKey, nextProfile);
       const encryptedBankAccount = await encryptJson(
         sellerSecretKey,
         bankAccount
@@ -1348,6 +1491,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
         body: JSON.stringify({ encryptedProfile, encryptedBankAccount }),
       });
       if (res.ok) {
+        setShopProfile(nextProfile);
         setShopSavedMsg('បានអ៊ីនគ្រីប និងរក្សាទុកព័ត៌មានអាជីវកម្មរួចរាល់!');
         setTimeout(() => setShopSavedMsg(''), 3000);
       }
@@ -1822,11 +1966,26 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                     onClick={() => setBellPopupOpen(false)}
                   />
                   <div className="fixed inset-x-3 top-16 sm:left-auto sm:right-6 sm:w-80 bg-white text-stone-900 rounded-2xl shadow-2xl border border-stone-200 overflow-hidden z-50">
-                  <div className="px-4 py-3 bg-stone-50 border-b border-stone-200 flex items-center justify-between">
+                  <div className="px-4 py-2.5 bg-stone-50 border-b border-stone-200 flex flex-wrap items-center justify-between gap-2">
                     <span className="font-extrabold text-sm">
                       ដំណឹង ({unreadCount} ថ្មី)
                     </span>
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-1.5">
+                      {pushStatus === 'prompt' && (
+                        <button
+                          type="button"
+                          disabled={enablingPush}
+                          onClick={enableBackgroundPush}
+                          className="text-[11px] font-bold px-2 py-1 rounded-lg bg-[var(--brand-primary)] text-white cursor-pointer"
+                        >
+                          {enablingPush ? '...' : '🔔 ដំណឹងក្រៅអេប'}
+                        </button>
+                      )}
+                      {pushStatus === 'granted' && (
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700">
+                          ✓ ក្រៅអេប
+                        </span>
+                      )}
                       <button
                         type="button"
                         onClick={() => {
@@ -1970,6 +2129,24 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
         {storageMode === 'ephemeral-tmp' && (
           <div className="no-print rounded-2xl bg-amber-50 border border-amber-300 px-4 py-3 text-xs text-amber-900 font-semibold">
             ⚠️ សម្គាល់៖ នៅលើ Vercel មិនទាន់បានភ្ជាប់ Database (Upstash Redis) ទេ — សូមចូល Vercel Project → Storage / Marketplace → បន្ថែម <strong>Upstash Redis</strong> រួច Redeploy!
+          </div>
+        )}
+        {pushStatus === 'prompt' && (
+          <div className="no-print rounded-2xl bg-white border border-[var(--brand-soft-border)] px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 shadow-xs">
+            <div className="text-xs text-stone-700 font-semibold flex items-center gap-2">
+              <BellRing className="w-4 h-4 text-[var(--brand-primary)] shrink-0" />
+              <span>
+                ចង់ឱ្យលោតដំណឹង & សំឡេងកណ្តឹង <strong>ទោះបីមិននៅក្នុងអេប</strong> ឬកំពុងប្រើអេបផ្សេង?
+              </span>
+            </div>
+            <button
+              type="button"
+              disabled={enablingPush}
+              onClick={enableBackgroundPush}
+              className="px-3.5 py-1.5 rounded-xl bg-[var(--brand-primary)] hover:bg-[var(--brand-hover)] text-white text-xs font-extrabold cursor-pointer shrink-0"
+            >
+              {enablingPush ? 'កំពុងភ្ជាប់...' : '🔔 បើកដំណឹងក្រៅអេបឥឡូវនេះ'}
+            </button>
           </div>
         )}
 
@@ -3506,65 +3683,6 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                       );
                     })}
                   </div>
-                </div>
-              </div>
-
-              <div className="pt-4 border-t border-stone-200 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <h3 className="text-sm font-extrabold text-stone-900 flex items-center gap-1.5">
-                      <Palette className="w-4 h-4 text-[var(--brand-primary)]" />
-                      ពណ៌ & រចនាបទអេប (៦ ជម្រើស)
-                    </h3>
-                    <p className="text-[11px] text-stone-500 mt-0.5">
-                      ប្តូរពណ៌ទាំងផ្ទាំងអ្នកលក់ និងផ្ទាំងហាងសម្រាប់អតិថិជន
-                    </p>
-                  </div>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-                  {APP_THEMES.map((theme) => {
-                    const selected = activeTheme.id === theme.id;
-                    return (
-                      <button
-                        key={theme.id}
-                        type="button"
-                        onClick={() => handleSelectTheme(theme.id)}
-                        className={`text-left p-3 rounded-2xl border-2 transition cursor-pointer flex flex-col justify-between gap-2 ${
-                          selected
-                            ? 'border-[var(--brand-primary)] bg-amber-50/50 shadow-sm'
-                            : 'border-stone-200 bg-white hover:border-stone-300'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-1.5">
-                            {theme.swatches.map((hex, i) => (
-                              <span
-                                key={i}
-                                style={{ backgroundColor: hex }}
-                                className="w-5 h-5 rounded-full border border-stone-200 shadow-xs"
-                              />
-                            ))}
-                          </div>
-                          {theme.isKhmerStyle ? (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-extrabold">
-                              <Crown className="w-3 h-3" />
-                              រចនាបទខ្មែរ
-                            </span>
-                          ) : selected ? (
-                            <CheckCircle2 className="w-4 h-4 text-[var(--brand-primary)]" />
-                          ) : null}
-                        </div>
-                        <div>
-                          <div className="text-xs font-extrabold text-stone-900">
-                            {theme.name}
-                          </div>
-                          <div className="text-[11px] text-stone-500 mt-0.5 leading-snug">
-                            {theme.subtitle}
-                          </div>
-                        </div>
-                      </button>
-                    );
-                  })}
                 </div>
               </div>
 

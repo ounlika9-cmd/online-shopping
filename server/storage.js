@@ -15,6 +15,10 @@ const SESSIONS_PATH = path.join(FILE_DIR, 'sessions.json');
 
 const STORE_KEY = 'hkk:vault_store:v1';
 const SESSION_PREFIX = 'hkk:session:';
+const VAPID_KEY = 'hkk:vapid:v1';
+const PUSH_SUBS_PREFIX = 'hkk:push_subs:';
+const VAPID_PATH = path.join(FILE_DIR, 'vapid.json');
+const PUSH_SUBS_PATH = path.join(FILE_DIR, 'push-subs.json');
 
 let _redisClient = null;
 
@@ -142,4 +146,72 @@ export function getPublicOriginFromFile() {
     return fs.readFileSync(publicUrlFile, 'utf8').trim();
   }
   return '';
+}
+
+export async function getOrCreateVapidKeys(generatorFn) {
+  if (process.env.VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY) {
+    return {
+      publicKey: process.env.VAPID_PUBLIC_KEY,
+      privateKey: process.env.VAPID_PRIVATE_KEY,
+    };
+  }
+  const redis = getRedisClient();
+  if (redis) {
+    const existing = await redis.get(VAPID_KEY);
+    if (existing?.publicKey && existing?.privateKey) return existing;
+    const created = generatorFn();
+    await redis.set(VAPID_KEY, created);
+    return created;
+  }
+
+  ensureFileDir();
+  if (fs.existsSync(VAPID_PATH)) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(VAPID_PATH, 'utf8'));
+      if (parsed?.publicKey && parsed?.privateKey) return parsed;
+    } catch {
+      // regenerate
+    }
+  }
+  const created = generatorFn();
+  fs.writeFileSync(VAPID_PATH, JSON.stringify(created, null, 2), 'utf8');
+  return created;
+}
+
+export async function loadPushSubs(shopId) {
+  if (!shopId) return [];
+  const redis = getRedisClient();
+  if (redis) {
+    const subs = await redis.get(`${PUSH_SUBS_PREFIX}${shopId}`);
+    return Array.isArray(subs) ? subs : [];
+  }
+  ensureFileDir();
+  if (!fs.existsSync(PUSH_SUBS_PATH)) return [];
+  try {
+    const all = JSON.parse(fs.readFileSync(PUSH_SUBS_PATH, 'utf8'));
+    return Array.isArray(all?.[shopId]) ? all[shopId] : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function savePushSubs(shopId, subs) {
+  if (!shopId) return;
+  const list = Array.isArray(subs) ? subs : [];
+  const redis = getRedisClient();
+  if (redis) {
+    await redis.set(`${PUSH_SUBS_PREFIX}${shopId}`, list);
+    return;
+  }
+  ensureFileDir();
+  let all = {};
+  if (fs.existsSync(PUSH_SUBS_PATH)) {
+    try {
+      all = JSON.parse(fs.readFileSync(PUSH_SUBS_PATH, 'utf8')) || {};
+    } catch {
+      all = {};
+    }
+  }
+  all[shopId] = list;
+  fs.writeFileSync(PUSH_SUBS_PATH, JSON.stringify(all, null, 2), 'utf8');
 }

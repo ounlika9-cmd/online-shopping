@@ -188,20 +188,61 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
   const [slipUploading, setSlipUploading] = useState(false);
   const [slipUrl, setSlipUrl] = useState('');
   const [slipNote, setSlipNote] = useState('');
+  const [paidAmountInput, setPaidAmountInput] = useState('');
+  const [paidCurrency, setPaidCurrency] = useState('USD'); // 'USD' | 'KHR'
+  const [proofError, setProofError] = useState('');
   const [submittingProof, setSubmittingProof] = useState(false);
   const slipInputRef = useRef(null);
 
-  // Checkout form
-  const [customerName, setCustomerName] = useState('');
-  const [customerPhone, setCustomerPhone] = useState('');
-  const [customerProvince, setCustomerProvince] = useState('ភ្នំពេញ');
-  const [customerAddress, setCustomerAddress] = useState('');
-  const [deliveryMethodId, setDeliveryMethodId] = useState('phnom_penh_express');
+  const buyerProfileKey = 'pkk_e2ee_buyer_profile';
+  const savedProfile = useMemo(() => {
+    try {
+      return JSON.parse(localStorage.getItem(buyerProfileKey) || 'null');
+    } catch {
+      return null;
+    }
+  }, []);
+
+  // Checkout form (auto-saved so returning buyers don't re-type name & phone)
+  const [customerName, setCustomerName] = useState(savedProfile?.name || '');
+  const [customerPhone, setCustomerPhone] = useState(savedProfile?.phone || '');
+  const [customerProvince, setCustomerProvince] = useState(
+    savedProfile?.province || 'ភ្នំពេញ'
+  );
+  const [customerAddress, setCustomerAddress] = useState(
+    savedProfile?.address || ''
+  );
+  const [deliveryMethodId, setDeliveryMethodId] = useState(
+    savedProfile?.deliveryMethodId || 'phnom_penh_express'
+  );
   const [deliveryNote, setDeliveryNote] = useState('');
-  const [paymentMethod, setPaymentMethod] = useState('KHQR / ABA Pay');
+  const [paymentMethod, setPaymentMethod] = useState(
+    savedProfile?.paymentMethod || 'KHQR / ABA Pay'
+  );
   const [submitting, setSubmitting] = useState(false);
   const [checkoutError, setCheckoutError] = useState('');
   const [toastMsg, setToastMsg] = useState('');
+
+  useEffect(() => {
+    localStorage.setItem(
+      buyerProfileKey,
+      JSON.stringify({
+        name: customerName,
+        phone: customerPhone,
+        province: customerProvince,
+        address: customerAddress,
+        deliveryMethodId,
+        paymentMethod,
+      })
+    );
+  }, [
+    customerName,
+    customerPhone,
+    customerProvince,
+    customerAddress,
+    deliveryMethodId,
+    paymentMethod,
+  ]);
 
   useEffect(() => {
     const onHash = () => setHashKeys(parseHashKeys());
@@ -737,14 +778,29 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
         productUpdates.push({ productId: prodId, encryptedData });
       }
 
+      const sellerBank = shopProfile?.publicBankAccount;
+      const hasSellerBank = Boolean(
+        sellerBank?.qrImage || sellerBank?.accountNumber
+      );
+      const needsPrepayment =
+        hasSellerBank && paymentMethod !== 'ទូទាត់ពេលទទួលឥវ៉ាន់ (COD)';
+
+      const orderBodyWithBank = needsPrepayment
+        ? { ...orderBody, bankInfo: sellerBank }
+        : orderBody;
+
+      const encryptedOrderFinal = await encryptJson(orderKey, orderBodyWithBank);
+
       const res = await fetch('/api/public/orders', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           shopId: shopMeta.id,
-          encryptedOrder,
+          encryptedOrder: encryptedOrderFinal,
           encryptedOrderKeyForSeller,
-          productUpdates,
+          productUpdates: needsPrepayment ? [] : productUpdates,
+          requiresPrepayment: needsPrepayment,
+          expectedTotalUsd: grandTotal,
         }),
       });
       const data = await res.json();
@@ -760,11 +816,12 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
         createdAt: data.order.createdAt,
         status: data.order.status,
         paymentStatus: data.order.paymentStatus,
-        sentToCustomer: false,
+        sentToCustomer: needsPrepayment,
         orderKeyB64Url,
-        ...orderBody,
-        bankInfo: null,
+        ...orderBodyWithBank,
+        bankInfo: needsPrepayment ? sellerBank : null,
         paymentProof: null,
+        pendingProductUpdates: needsPrepayment ? productUpdates : [],
       };
 
       const nextKeys = [
@@ -773,12 +830,19 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
       ];
       setMyOrderKeys(nextKeys);
       setMyOrders((prev) => [fullOrder, ...prev]);
+      setProofError('');
+      setSlipUrl('');
+      setSlipNote('');
+      setPaidAmountInput('');
+      setPaidCurrency('USD');
       setPlacedOrder(fullOrder);
-      setCart([]);
+      if (!needsPrepayment) {
+        setCart([]);
+        loadShopCatalog();
+      }
       setCheckoutOpen(false);
       setCartOpen(false);
       setDeliveryNote('');
-      loadShopCatalog();
     } catch (err) {
       console.error(err);
       setCheckoutError('មានបញ្ហាក្នុងការអ៊ីនគ្រីបការកម្មង់');
@@ -802,11 +866,31 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
 
   const handleSubmitPaymentProof = async (order) => {
     if (!order?.orderKeyB64Url) return;
+    setProofError('');
+    if (!slipUrl) {
+      setProofError('សូមជ្រើសរូបភាពស្លីបបាញ់ប្រាក់ជាមុនសិន!');
+      return;
+    }
+    const rawPaid = Number(paidAmountInput);
+    if (!paidAmountInput || Number.isNaN(rawPaid) || rawPaid <= 0) {
+      setProofError('សូមបញ្ចូលចំនួនទឹកប្រាក់ដែលអ្នកបានបាញ់ឱ្យបានត្រឹមត្រូវ!');
+      return;
+    }
+    const paidAmountUsd =
+      paidCurrency === 'KHR'
+        ? Number((rawPaid / EXCHANGE_RATE).toFixed(2))
+        : Number(rawPaid.toFixed(2));
+
     setSubmittingProof(true);
     try {
       const orderKey = await importAesKeyB64Url(order.orderKeyB64Url);
       const proofPayload = {
         slipUrl,
+        paidAmountUsd,
+        paidDisplay:
+          paidCurrency === 'KHR'
+            ? `${Math.round(rawPaid).toLocaleString('en-US')} ៛`
+            : formatUSD(paidAmountUsd),
         note: slipNote.trim() || 'បានបាញ់ប្រាក់ចូលកុងធនាគាររួចរាល់',
         submittedAt: new Date().toISOString(),
       };
@@ -816,27 +900,168 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ encryptedPaymentProof }),
+          body: JSON.stringify({
+            encryptedPaymentProof,
+            paidAmountUsd,
+            hasSlipImage: Boolean(slipUrl),
+            productUpdates: order.pendingProductUpdates || [],
+          }),
         }
       );
-      if (res.ok) {
-        const updated = {
-          ...order,
-          paymentStatus: 'proof_submitted',
-          paymentProof: proofPayload,
-        };
-        setMyOrders((prev) =>
-          prev.map((o) => (o.id === order.id ? updated : o))
-        );
-        setViewingInvoiceOrder((prev) => (prev?.id === order.id ? updated : prev));
-        setReceivedInvoiceOrder((prev) => (prev?.id === order.id ? updated : prev));
-        setSlipUrl('');
-        setSlipNote('');
-        showToast('បានផ្ញើស្លីបបញ្ជាក់ការបាញ់ប្រាក់ទៅអ្នកលក់រួចរាល់!');
+      const data = await res.json();
+      if (!res.ok) {
+        setProofError(data.error || 'ចំនួនទឹកប្រាក់ ឬស្លីបមិនត្រឹមត្រូវទេ');
+        return;
       }
+
+      const updated = {
+        ...order,
+        paymentStatus: 'proof_submitted',
+        paymentProof: proofPayload,
+        pendingProductUpdates: [],
+      };
+      setMyOrders((prev) =>
+        prev.map((o) => (o.id === order.id ? updated : o))
+      );
+      setPlacedOrder((prev) => (prev?.id === order.id ? updated : prev));
+      setViewingInvoiceOrder((prev) => (prev?.id === order.id ? updated : prev));
+      setReceivedInvoiceOrder((prev) => (prev?.id === order.id ? updated : prev));
+      if (order.pendingProductUpdates?.length > 0) {
+        setCart([]);
+        loadShopCatalog();
+      }
+      setSlipUrl('');
+      setSlipNote('');
+      setPaidAmountInput('');
+      showToast('Server បានផ្ទៀងផ្ទាត់ត្រឹមត្រូវ & លោតកណ្តឹងជូនអ្នកលក់រួចរាល់!');
     } finally {
       setSubmittingProof(false);
     }
+  };
+
+  const renderPaymentProofBox = (order) => {
+    if (!order?.bankInfo || order.paymentStatus === 'paid') return null;
+    if (order.paymentProof) {
+      return (
+        <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-3.5 text-xs text-emerald-800 font-bold flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+          <span>
+            ✓ Server បានផ្ទៀងផ្ទាត់ចំនួនទឹកប្រាក់ & ស្លីបត្រឹមត្រូវ ហើយបានបញ្ជូនកណ្តឹងជូនម្ចាស់ហាងរួចរាល់!
+          </span>
+        </div>
+      );
+    }
+    return (
+      <div className="rounded-2xl bg-amber-50/80 border-2 border-amber-300/80 p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="font-extrabold text-xs text-stone-900 flex items-center gap-1.5">
+            <Landmark className="w-4 h-4 text-[var(--brand-primary)]" />
+            ផ្ញើស្លីប & ផ្ទៀងផ្ទាត់ចំនួនទឹកប្រាក់បាញ់ប្រាក់
+          </div>
+          <span className="text-[11px] font-extrabold text-[var(--brand-primary)]">
+            សរុបត្រូវបង់: {formatUSD(order.grandTotal)} ({formatKHR(order.grandTotal)})
+          </span>
+        </div>
+
+        {proofError && (
+          <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold">
+            ⚠️ {proofError}
+          </div>
+        )}
+
+        <input
+          ref={slipInputRef}
+          type="file"
+          accept="image/*"
+          onChange={(e) => {
+            setProofError('');
+            handleSlipPick(e);
+          }}
+          className="hidden"
+        />
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div>
+            <label className="block text-[11px] font-bold text-stone-700 mb-1">
+              ចំនួនទឹកប្រាក់ដែលបានបាញ់ *
+            </label>
+            <div className="flex items-center rounded-xl border border-stone-300 bg-white overflow-hidden focus-within:border-[var(--brand-primary)]">
+              <input
+                type="number"
+                step={paidCurrency === 'USD' ? '0.01' : '100'}
+                min="0"
+                value={paidAmountInput}
+                onChange={(e) => {
+                  setProofError('');
+                  setPaidAmountInput(e.target.value);
+                }}
+                placeholder={
+                  paidCurrency === 'USD'
+                    ? Number(order.grandTotal || 0).toFixed(2)
+                    : String(Math.round(Number(order.grandTotal || 0) * EXCHANGE_RATE))
+                }
+                className="flex-1 min-w-0 px-3 py-2 text-xs font-bold focus:outline-none"
+              />
+              <select
+                value={paidCurrency}
+                onChange={(e) => setPaidCurrency(e.target.value)}
+                className="bg-stone-50 border-l border-stone-200 px-2.5 py-2 text-xs font-extrabold text-[var(--brand-primary)] cursor-pointer shrink-0"
+              >
+                <option value="USD">$</option>
+                <option value="KHR">៛</option>
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-bold text-stone-700 mb-1">
+              រូបភាពស្លីបបាញ់ប្រាក់ *
+            </label>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => slipInputRef.current?.click()}
+                disabled={slipUploading}
+                className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-amber-300 hover:border-[var(--brand-primary)] text-xs font-bold cursor-pointer"
+              >
+                <ImagePlus className="w-4 h-4 text-[var(--brand-primary)]" />
+                {slipUploading
+                  ? 'កំពុងបញ្ចូល...'
+                  : slipUrl
+                    ? '✓ បានភ្ជាប់ស្លីប (ប្តូរ)'
+                    : 'ជ្រើសរូបស្លីប *'}
+              </button>
+              {slipUrl && (
+                <img
+                  src={slipUrl}
+                  alt="Slip"
+                  className="w-9 h-9 rounded-lg object-cover border border-emerald-300 shrink-0"
+                />
+              )}
+            </div>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            type="text"
+            value={slipNote}
+            onChange={(e) => setSlipNote(e.target.value)}
+            placeholder="កំណត់ចំណាំ (ឧ. បាញ់តាម ABA រួច)"
+            className="flex-1 min-w-[150px] px-3 py-2 rounded-xl border border-stone-300 bg-white text-xs"
+          />
+          <button
+            type="button"
+            disabled={submittingProof}
+            onClick={() => handleSubmitPaymentProof(order)}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--brand-primary)] hover:bg-[var(--brand-hover)] text-white text-xs font-extrabold cursor-pointer shadow-xs"
+          >
+            <Send className="w-3.5 h-3.5" />
+            {submittingProof ? 'កំពុងផ្ទៀងផ្ទាត់...' : 'ផ្ទៀងផ្ទាត់ & ផ្ញើស្លីបបាញ់ប្រាក់'}
+          </button>
+        </div>
+      </div>
+    );
   };
 
   if (accessError) {
@@ -1566,10 +1791,30 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
               )}
 
               <div className="space-y-3">
-                <h3 className="text-sm font-extrabold text-stone-800 flex items-center gap-1.5">
-                  <MapPin className="w-4 h-4 text-[var(--brand-primary)]" />
-                  ១. ព័ត៌មានអតិថិជន និងទីតាំងទទួលទំនិញ
-                </h3>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-sm font-extrabold text-stone-800 flex items-center gap-1.5">
+                    <MapPin className="w-4 h-4 text-[var(--brand-primary)]" />
+                    ១. ព័ត៌មានអតិថិជន និងទីតាំងទទួលទំនិញ
+                  </h3>
+                  {(customerName || customerPhone) && (
+                    <div className="flex items-center gap-2 text-[11px]">
+                      <span className="text-emerald-700 font-bold">
+                        ✓ រក្សាទុកស្វ័យប្រវត្តិ
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCustomerName('');
+                          setCustomerPhone('');
+                          setCustomerAddress('');
+                        }}
+                        className="text-stone-400 hover:text-rose-600 underline cursor-pointer"
+                      >
+                        ប្តូរឈ្មោះ
+                      </button>
+                    </div>
+                  )}
+                </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <input
                     type="text"
@@ -1728,21 +1973,43 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
         </div>
       )}
 
-      {/* Order Placed Modal */}
+      {/* Order Placed Modal (Immediately shows Seller KHQR & Slip Verification if prepaid) */}
       {placedOrder && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
           <div className="bg-white rounded-3xl max-w-2xl w-full p-5 sm:p-6 shadow-2xl space-y-4 my-6">
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-3">
-                <div className="w-12 h-12 rounded-2xl bg-emerald-100 text-emerald-600 flex items-center justify-center shrink-0">
-                  <PackageCheck className="w-7 h-7" />
+                <div
+                  className={`w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 ${
+                    placedOrder.bankInfo &&
+                    placedOrder.paymentStatus === 'awaiting_payment' &&
+                    !placedOrder.paymentProof
+                      ? 'bg-amber-100 text-amber-700'
+                      : 'bg-emerald-100 text-emerald-600'
+                  }`}
+                >
+                  {placedOrder.bankInfo &&
+                  placedOrder.paymentStatus === 'awaiting_payment' &&
+                  !placedOrder.paymentProof ? (
+                    <Landmark className="w-7 h-7" />
+                  ) : (
+                    <PackageCheck className="w-7 h-7" />
+                  )}
                 </div>
                 <div>
                   <h2 className="text-lg font-extrabold text-stone-900">
-                    ការកម្មង់ទទួលបានជោគជ័យ!
+                    {placedOrder.bankInfo &&
+                    placedOrder.paymentStatus === 'awaiting_payment' &&
+                    !placedOrder.paymentProof
+                      ? 'សូមស្កេន QR បាញ់ប្រាក់ & ផ្ញើស្លីបត្រឡប់មកវិញ!'
+                      : 'ការកម្មង់ទទួលបានជោគជ័យ!'}
                   </h2>
                   <p className="text-xs text-stone-600">
-                    វិក្កយបត្រ <strong className="text-[var(--brand-primary)]">{placedOrder.invoiceNumber}</strong> ត្រូវបានផ្ញើដោយអ៊ីនគ្រីបទៅផ្ទាំងរបស់ {shopProfile?.name} ហើយ។
+                    {placedOrder.bankInfo &&
+                    placedOrder.paymentStatus === 'awaiting_payment' &&
+                    !placedOrder.paymentProof
+                      ? `សូមបាញ់ប្រាក់តាម QR របស់ ${shopProfile?.name} រួចបញ្ចូលចំនួនទឹកប្រាក់ និងស្លីបខាងក្រោមដើម្បីបញ្ជូនកណ្តឹងជូនអ្នកលក់!`
+                      : `វិក្កយបត្រ ${placedOrder.invoiceNumber} ត្រូវបានផ្ញើដោយអ៊ីនគ្រីបជូន ${shopProfile?.name} រួចរាល់!`}
                   </p>
                 </div>
               </div>
@@ -1754,7 +2021,8 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="max-h-[60vh] overflow-y-auto">
+            <div className="max-h-[65vh] overflow-y-auto space-y-4">
+              {renderPaymentProofBox(placedOrder)}
               <InvoiceView
                 order={placedOrder}
                 compact
@@ -1767,7 +2035,9 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
                 onClick={() => setPlacedOrder(null)}
                 className="px-5 py-2 rounded-xl bg-[var(--brand-primary)] text-white text-sm font-extrabold cursor-pointer"
               >
-                បន្តទិញទំនិញទៀត
+                {placedOrder.bankInfo && !placedOrder.paymentProof
+                  ? 'រក្សាទុក & បិទសិន'
+                  : 'បន្តទិញទំនិញទៀត'}
               </button>
             </div>
           </div>
@@ -1810,62 +2080,7 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
                     compact
                     invoiceStyleId={shopProfile?.invoiceStyleId}
                   />
-                  {viewingInvoiceOrder.bankInfo &&
-                    viewingInvoiceOrder.paymentStatus !== 'paid' && (
-                      <div className="rounded-2xl bg-amber-50/70 border border-amber-200 p-4 space-y-3">
-                        <div className="font-extrabold text-xs text-stone-900 flex items-center gap-1.5">
-                          <Landmark className="w-4 h-4 text-[var(--brand-primary)]" />
-                          ផ្ញើស្លីបបញ្ជាក់ការបាញ់ប្រាក់ទៅអ្នកលក់
-                        </div>
-                        <input
-                          ref={slipInputRef}
-                          type="file"
-                          accept="image/*"
-                          onChange={handleSlipPick}
-                          className="hidden"
-                        />
-                        <div className="flex flex-wrap items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => slipInputRef.current?.click()}
-                            disabled={slipUploading}
-                            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-amber-300 text-xs font-bold cursor-pointer"
-                          >
-                            <ImagePlus className="w-4 h-4 text-[var(--brand-primary)]" />
-                            {slipUploading
-                              ? 'កំពុងបញ្ចូល...'
-                              : slipUrl
-                                ? 'ប្តូររូបស្លីប'
-                                : 'ជ្រើសរូបស្លីបពីអាល់ប៊ុម'}
-                          </button>
-                          {slipUrl && (
-                            <img
-                              src={slipUrl}
-                              alt="Slip"
-                              className="w-10 h-10 rounded-lg object-cover border"
-                            />
-                          )}
-                          <input
-                            type="text"
-                            value={slipNote}
-                            onChange={(e) => setSlipNote(e.target.value)}
-                            placeholder="កំណត់ចំណាំ (ឧ. បាញ់តាម ABA រួច)"
-                            className="flex-1 min-w-[150px] px-3 py-2 rounded-xl border border-stone-300 bg-white text-xs"
-                          />
-                          <button
-                            type="button"
-                            disabled={submittingProof}
-                            onClick={() =>
-                              handleSubmitPaymentProof(viewingInvoiceOrder)
-                            }
-                            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--brand-primary)] text-white text-xs font-extrabold cursor-pointer"
-                          >
-                            <Send className="w-3.5 h-3.5" />
-                            {submittingProof ? 'កំពុងផ្ញើ...' : 'បញ្ជាក់បានបាញ់ប្រាក់'}
-                          </button>
-                        </div>
-                      </div>
-                    )}
+                  {renderPaymentProofBox(viewingInvoiceOrder)}
                 </div>
               ) : myOrders.length === 0 ? (
                 <div className="py-12 text-center text-stone-500 text-sm">
@@ -1969,62 +2184,7 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
                 compact
                 invoiceStyleId={shopProfile?.invoiceStyleId}
               />
-              {receivedInvoiceOrder.bankInfo &&
-                receivedInvoiceOrder.paymentStatus !== 'paid' && (
-                  <div className="rounded-2xl bg-amber-50/70 border border-amber-200 p-4 space-y-3">
-                    <div className="font-extrabold text-xs text-stone-900 flex items-center gap-1.5">
-                      <Landmark className="w-4 h-4 text-[var(--brand-primary)]" />
-                      ផ្ញើស្លីបបញ្ជាក់ការបាញ់ប្រាក់ទៅអ្នកលក់
-                    </div>
-                    <input
-                      ref={slipInputRef}
-                      type="file"
-                      accept="image/*"
-                      onChange={handleSlipPick}
-                      className="hidden"
-                    />
-                    <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => slipInputRef.current?.click()}
-                        disabled={slipUploading}
-                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-amber-300 text-xs font-bold cursor-pointer"
-                      >
-                        <ImagePlus className="w-4 h-4 text-[var(--brand-primary)]" />
-                        {slipUploading
-                          ? 'កំពុងបញ្ចូល...'
-                          : slipUrl
-                            ? 'ប្តូររូបស្លីប'
-                            : 'ជ្រើសរូបស្លីបពីអាល់ប៊ុម'}
-                      </button>
-                      {slipUrl && (
-                        <img
-                          src={slipUrl}
-                          alt="Slip"
-                          className="w-10 h-10 rounded-lg object-cover border"
-                        />
-                      )}
-                      <input
-                        type="text"
-                        value={slipNote}
-                        onChange={(e) => setSlipNote(e.target.value)}
-                        placeholder="កំណត់ចំណាំ (ឧ. បាញ់តាម ABA រួច)"
-                        className="flex-1 min-w-[150px] px-3 py-2 rounded-xl border border-stone-300 bg-white text-xs"
-                      />
-                      <button
-                        type="button"
-                        disabled={submittingProof}
-                        onClick={() =>
-                          handleSubmitPaymentProof(receivedInvoiceOrder)
-                        }
-                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--brand-primary)] text-white text-xs font-extrabold cursor-pointer"
-                      >
-                        <Send className="w-3.5 h-3.5" />
-                        {submittingProof ? 'កំពុងផ្ញើ...' : 'បញ្ជាក់បានបាញ់ប្រាក់'}
-                      </button>
-                    </div>
-                  </div>
-                )}
+              {renderPaymentProofBox(receivedInvoiceOrder)}
             </div>
 
             <div className="flex justify-end">

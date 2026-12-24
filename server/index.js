@@ -3,14 +3,18 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import webpush from 'web-push';
 import { CATEGORIES, DELIVERY_METHODS, EXCHANGE_RATE } from './seed.js';
 import {
   createSession,
   deleteSession,
+  getOrCreateVapidKeys,
   getPublicOriginFromFile,
   getSessionShopId,
   getStorageMode,
+  loadPushSubs,
   loadStore,
+  savePushSubs,
   saveStore,
 } from './storage.js';
 
@@ -20,6 +24,46 @@ const DIST_DIR = path.resolve(__dirname, '../dist');
 
 const app = express();
 app.use(express.json({ limit: '4mb' }));
+
+async function getConfiguredVapidKeys() {
+  const keys = await getOrCreateVapidKeys(() => webpush.generateVAPIDKeys());
+  webpush.setVapidDetails(
+    'mailto:notifications@hangkonkhmer.app',
+    keys.publicKey,
+    keys.privateKey
+  );
+  return keys;
+}
+
+async function sendPushToShop(shopId, payload) {
+  try {
+    const subs = await loadPushSubs(shopId);
+    if (!subs.length) return;
+    await getConfiguredVapidKeys();
+    const jsonPayload = JSON.stringify(payload);
+    const validSubs = [];
+    let changed = false;
+    await Promise.all(
+      subs.map(async (sub) => {
+        try {
+          await webpush.sendNotification(sub, jsonPayload);
+          validSubs.push(sub);
+        } catch (err) {
+          if (err?.statusCode === 404 || err?.statusCode === 410) {
+            changed = true;
+          } else {
+            validSubs.push(sub);
+          }
+        }
+      })
+    );
+    if (changed) {
+      await savePushSubs(shopId, validSubs);
+    }
+  } catch (err) {
+    console.error('Web Push delivery error:', err?.message || err);
+  }
+}
 
 function hashToken(rawToken) {
   return crypto.createHash('sha256').update(String(rawToken)).digest('hex');
@@ -310,10 +354,43 @@ app.delete('/api/seller/products/:id', requireSellerAuth, async (req, res) => {
   res.json({ ok: true });
 });
 
+app.get('/api/push/vapid-public-key', async (req, res) => {
+  try {
+    const keys = await getConfiguredVapidKeys();
+    res.json({ publicKey: keys.publicKey });
+  } catch (err) {
+    res.status(500).json({ error: 'Cannot load push public key' });
+  }
+});
+
+app.post('/api/seller/push-subscribe', requireSellerAuth, async (req, res) => {
+  const sub = req.body?.subscription;
+  if (!sub?.endpoint || !sub?.keys?.p256dh || !sub?.keys?.auth) {
+    return res.status(400).json({ error: 'Push subscription មិនត្រឹមត្រូវ' });
+  }
+  const existing = await loadPushSubs(req.authShopId);
+  const filtered = existing.filter((s) => s.endpoint !== sub.endpoint);
+  filtered.push(sub);
+  await savePushSubs(req.authShopId, filtered);
+  res.json({ ok: true, count: filtered.length });
+});
+
+app.delete('/api/seller/push-subscribe', requireSellerAuth, async (req, res) => {
+  const endpoint = req.body?.endpoint;
+  if (endpoint) {
+    const existing = await loadPushSubs(req.authShopId);
+    await savePushSubs(
+      req.authShopId,
+      existing.filter((s) => s.endpoint !== endpoint)
+    );
+  }
+  res.json({ ok: true });
+});
+
 app.get('/api/seller/orders', requireSellerAuth, async (req, res) => {
   const store = await loadStore();
   const orders = store.orders
-    .filter((o) => o.shopId === req.authShopId)
+    .filter((o) => o.shopId === req.authShopId && !o.awaitingVerification)
     .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
   const unreadCount = orders.filter((o) => !o.sellerRead).length;
   res.json({ orders, unreadCount });
@@ -322,7 +399,7 @@ app.get('/api/seller/orders', requireSellerAuth, async (req, res) => {
 app.post('/api/seller/orders/mark-all-read', requireSellerAuth, async (req, res) => {
   const store = await loadStore();
   for (const order of store.orders) {
-    if (order.shopId === req.authShopId) {
+    if (order.shopId === req.authShopId && !order.awaitingVerification) {
       order.sellerRead = true;
     }
   }
@@ -410,6 +487,8 @@ app.post('/api/public/orders', async (req, res) => {
     encryptedOrder,
     encryptedOrderKeyForSeller,
     productUpdates = [],
+    requiresPrepayment = false,
+    expectedTotalUsd = null,
   } = req.body || {};
 
   const shop = store.shops.find((s) => s.id === shopId);
@@ -420,7 +499,8 @@ app.post('/api/public/orders', async (req, res) => {
     return res.status(400).json({ error: 'ទិន្នន័យការកម្មង់ត្រូវតែអ៊ីនគ្រីបជាមុន' });
   }
 
-  if (Array.isArray(productUpdates)) {
+  const awaitingVerification = Boolean(requiresPrepayment);
+  if (!awaitingVerification && Array.isArray(productUpdates)) {
     for (const upd of productUpdates) {
       const prod = store.products.find(
         (p) => p.id === upd.productId && p.shopId === shop.id
@@ -441,9 +521,15 @@ app.post('/api/public/orders', async (req, res) => {
     invoiceNumber,
     createdAt: new Date().toISOString(),
     status: 'pending',
-    paymentStatus: 'unpaid',
-    sellerRead: false,
-    sentToCustomer: false,
+    paymentStatus: awaitingVerification ? 'awaiting_payment' : 'unpaid',
+    awaitingVerification,
+    expectedTotalUsd:
+      expectedTotalUsd != null && !Number.isNaN(Number(expectedTotalUsd))
+        ? Number(Number(expectedTotalUsd).toFixed(2))
+        : null,
+    sellerRead: awaitingVerification,
+    sentToCustomer: awaitingVerification,
+    sentAt: awaitingVerification ? new Date().toISOString() : null,
     encryptedOrder,
     encryptedOrderKeyForSeller,
     encryptedBankPayload: null,
@@ -454,12 +540,20 @@ app.post('/api/public/orders', async (req, res) => {
   store.orders.unshift(newOrder);
   await saveStore(store);
 
-  const unreadCount = store.orders.filter(
-    (o) => o.shopId === shop.id && !o.sellerRead
-  ).length;
-  broadcastEvent('new-order', { shopId: shop.id, orderId: newOrder.id, unreadCount });
-  if (Array.isArray(productUpdates) && productUpdates.length > 0) {
-    broadcastEvent('products-updated', { shopId: shop.id });
+  if (!awaitingVerification) {
+    const unreadCount = store.orders.filter(
+      (o) => o.shopId === shop.id && !o.awaitingVerification && !o.sellerRead
+    ).length;
+    broadcastEvent('new-order', { shopId: shop.id, orderId: newOrder.id, unreadCount });
+    if (Array.isArray(productUpdates) && productUpdates.length > 0) {
+      broadcastEvent('products-updated', { shopId: shop.id });
+    }
+    sendPushToShop(shop.id, {
+      title: '🔔 មានការកម្មង់ថ្មី! (COD)',
+      body: `វិក្កយបត្រ ${invoiceNumber} — ចុចដើម្បីមើលឈ្មោះអតិថិជន & ឥវ៉ាន់`,
+      url: '/',
+      tag: invoiceNumber,
+    });
   }
 
   res.status(201).json({ order: newOrder });
@@ -492,19 +586,70 @@ app.post('/api/public/orders/:orderId/payment-proof', async (req, res) => {
   const order = store.orders.find((o) => o.id === req.params.orderId);
   if (!order) return res.status(404).json({ error: 'រកមិនឃើញការកម្មង់ទេ' });
 
-  const { encryptedPaymentProof } = req.body || {};
+  const {
+    encryptedPaymentProof,
+    paidAmountUsd = null,
+    hasSlipImage = false,
+    productUpdates = [],
+  } = req.body || {};
+
   if (!encryptedPaymentProof?.iv || !encryptedPaymentProof?.ct) {
     return res.status(400).json({ error: 'ទិន្នន័យស្លីបបាញ់ប្រាក់ត្រូវតែអ៊ីនគ្រីបជាមុន' });
   }
 
+  if (!hasSlipImage) {
+    return res.status(400).json({
+      error: 'សូមភ្ជាប់រូបភាពស្លីបបាញ់ប្រាក់ (Receipt) ជាមុនសិន!',
+    });
+  }
+
+  if (order.expectedTotalUsd != null) {
+    const paidNum = Number(paidAmountUsd);
+    if (
+      paidAmountUsd == null ||
+      Number.isNaN(paidNum) ||
+      paidNum < order.expectedTotalUsd - 0.02
+    ) {
+      const expectedUsd = Number(order.expectedTotalUsd).toFixed(2);
+      const paidShow = Number.isNaN(paidNum) ? '0.00' : paidNum.toFixed(2);
+      return res.status(400).json({
+        error: `ចំនួនទឹកប្រាក់មិនត្រឹមត្រូវទេ! សរុបត្រូវបង់ $${expectedUsd} តែបានបញ្ចូល $${paidShow}`,
+      });
+    }
+    order.verifiedPaidUsd = Number(paidNum.toFixed(2));
+  }
+
+  const wasAwaiting = Boolean(order.awaitingVerification);
+  if (wasAwaiting && Array.isArray(productUpdates) && productUpdates.length > 0) {
+    for (const upd of productUpdates) {
+      const prod = store.products.find(
+        (p) => p.id === upd.productId && p.shopId === order.shopId
+      );
+      if (prod && upd.encryptedData?.iv && upd.encryptedData?.ct) {
+        prod.encryptedData = upd.encryptedData;
+      }
+    }
+  }
+
+  order.awaitingVerification = false;
   order.paymentStatus = 'proof_submitted';
   order.encryptedPaymentProof = encryptedPaymentProof;
   order.sellerRead = false;
 
   await saveStore(store);
   const unreadCount = store.orders.filter(
-    (o) => o.shopId === order.shopId && !o.sellerRead
+    (o) => o.shopId === order.shopId && !o.awaitingVerification && !o.sellerRead
   ).length;
+  if (wasAwaiting) {
+    broadcastEvent('new-order', {
+      shopId: order.shopId,
+      orderId: order.id,
+      unreadCount,
+    });
+    if (Array.isArray(productUpdates) && productUpdates.length > 0) {
+      broadcastEvent('products-updated', { shopId: order.shopId });
+    }
+  }
   broadcastEvent('payment-submitted', {
     shopId: order.shopId,
     orderId: order.id,
@@ -515,7 +660,19 @@ app.post('/api/public/orders/:orderId/payment-proof', async (req, res) => {
     orderId: order.id,
     unreadCount,
   });
-  res.json({ ok: true, orderId: order.id });
+
+  const amountStr =
+    order.verifiedPaidUsd != null
+      ? `$${Number(order.verifiedPaidUsd).toFixed(2)}`
+      : '';
+  sendPushToShop(order.shopId, {
+    title: '🔔 មានអតិថិជនកម្មង់ & ផ្ញើស្លីបបាញ់ប្រាក់!',
+    body: `វិក្កយបត្រ ${order.invoiceNumber}${amountStr ? ` · ទឹកប្រាក់ ${amountStr}` : ''} — ចុចដើម្បីមើលឈ្មោះ & អីវ៉ាន់`,
+    url: '/',
+    tag: order.invoiceNumber,
+  });
+
+  res.json({ ok: true, orderId: order.id, verifiedAmount: true });
 });
 
 // Serve built frontend locally (on Vercel, CDN serves dist/ and rewrites handle SPA)
