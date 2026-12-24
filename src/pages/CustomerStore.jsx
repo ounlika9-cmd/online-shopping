@@ -136,6 +136,122 @@ function getBuyUnitOptions(product) {
   ];
 }
 
+const BULK_QTY_PRESETS = [1, 2, 3, 5, 10, 12, 15, 20, 24, 30, 50, 100];
+
+function getCartItemKey(item) {
+  return `${item.productId}::${item.variant}`;
+}
+
+function inferCartUnitKey(item, unitOpts = []) {
+  if (item.unitKey) return item.unitKey;
+  const mult = Number(item.unitMultiplier || 1);
+  if (mult > 1) {
+    const byMult = unitOpts.find((o) => o.multiplier === mult);
+    if (byMult) return byMult.key;
+  }
+  const v = String(item.variant || '');
+  if (v.startsWith('កេស')) return 'case';
+  if (v.startsWith('ឡូ')) return 'dozen';
+  return 'piece';
+}
+
+function BulkQtyControl({ quantity, onChange, unitLabel = '', compact = false }) {
+  const [draft, setDraft] = useState(String(quantity));
+
+  useEffect(() => {
+    setDraft(String(quantity));
+  }, [quantity]);
+
+  const handleInputChange = (e) => {
+    const raw = e.target.value;
+    setDraft(raw);
+    const parsed = parseInt(raw, 10);
+    if (!Number.isNaN(parsed) && parsed >= 1) {
+      onChange(parsed);
+    }
+  };
+
+  const handleInputBlur = () => {
+    const parsed = parseInt(draft, 10);
+    const valid = !Number.isNaN(parsed) && parsed >= 1 ? parsed : quantity || 1;
+    setDraft(String(valid));
+    if (valid !== quantity) onChange(valid);
+  };
+
+  const presetOptions = BULK_QTY_PRESETS.includes(quantity)
+    ? BULK_QTY_PRESETS
+    : [...BULK_QTY_PRESETS, quantity].sort((a, b) => a - b);
+
+  return (
+    <div className="inline-flex items-center gap-1.5 flex-wrap">
+      <select
+        aria-label="ជ្រើសចំនួន"
+        value={quantity}
+        onChange={(e) => {
+          const val = parseInt(e.target.value, 10);
+          if (!Number.isNaN(val) && val >= 1) onChange(val);
+        }}
+        className={
+          compact
+            ? 'h-7 px-1.5 rounded-lg border border-stone-200 bg-stone-50 text-[11px] font-bold text-stone-800 cursor-pointer'
+            : 'h-9 px-2.5 rounded-xl border border-stone-200 bg-stone-50 text-xs font-bold text-stone-800 cursor-pointer'
+        }
+      >
+        {presetOptions.map((n) => (
+          <option key={n} value={n}>
+            {n}
+            {unitLabel ? ` ${unitLabel}` : ''}
+          </option>
+        ))}
+      </select>
+
+      <div
+        className={
+          compact
+            ? 'inline-flex items-center rounded-lg border border-stone-200 bg-white overflow-hidden'
+            : 'inline-flex items-center rounded-xl border border-stone-200 bg-stone-50 overflow-hidden'
+        }
+      >
+        <button
+          type="button"
+          onClick={() => onChange(Math.max(1, quantity - 1))}
+          className={
+            compact
+              ? 'p-1.5 hover:bg-stone-100 cursor-pointer'
+              : 'p-2 hover:bg-stone-100 cursor-pointer'
+          }
+        >
+          <Minus className="w-3 h-3" />
+        </button>
+        <input
+          type="number"
+          min={1}
+          inputMode="numeric"
+          value={draft}
+          onChange={handleInputChange}
+          onBlur={handleInputBlur}
+          className={
+            compact
+              ? 'w-10 text-center text-xs font-extrabold bg-transparent focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none'
+              : 'w-12 text-center text-sm font-extrabold bg-transparent focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none'
+          }
+        />
+        <button
+          type="button"
+          onClick={() => onChange(quantity + 1)}
+          className={
+            compact
+              ? 'p-1.5 hover:bg-stone-100 cursor-pointer'
+              : 'p-2 hover:bg-stone-100 cursor-pointer'
+          }
+        >
+          <Plus className="w-3 h-3" />
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHome }) {
   const [hashKeys, setHashKeys] = useState(parseHashKeys);
   const [shopMeta, setShopMeta] = useState(null); // { id, slug, publicKeyJwk }
@@ -569,12 +685,22 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
     [cart]
   );
 
+  const selectedCartItems = useMemo(
+    () => cart.filter((item) => item.selected !== false),
+    [cart]
+  );
+
+  const allCartSelected =
+    cart.length > 0 && selectedCartItems.length === cart.length;
+
   const cartSubtotal = useMemo(
     () =>
       Number(
-        cart.reduce((sum, item) => sum + item.price * item.quantity, 0).toFixed(2)
+        selectedCartItems
+          .reduce((sum, item) => sum + item.price * item.quantity, 0)
+          .toFixed(2)
       ),
-    [cart]
+    [selectedCartItems]
   );
 
   const activeDeliveryMethods = useMemo(() => {
@@ -617,18 +743,23 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
     setModalQty(1);
   };
 
+  const formatCartVariant = (baseVar, buyUnitOpt) => {
+    if (!buyUnitOpt) return baseVar || 'ស្តង់ដារ';
+    if (buyUnitOpt.key === 'piece') {
+      return baseVar && baseVar !== 'ស្តង់ដារ' ? `${baseVar} (រាយ)` : 'រាយ';
+    }
+    return `${buyUnitOpt.label} (${buyUnitOpt.subLabel})`;
+  };
+
   const addToCart = (product, variant, qty = 1, buyUnitOpt = null) => {
-    const multiplier = buyUnitOpt?.multiplier || 1;
-    const unitPrice = buyUnitOpt?.unitPrice != null
-      ? Number(buyUnitOpt.unitPrice)
-      : Number(product.price || 0);
-    const chosenVariant = buyUnitOpt
-      ? buyUnitOpt.key === 'piece'
-        ? variant && variant !== 'ស្តង់ដារ'
-          ? `${variant} (រាយ)`
-          : 'រាយ'
-        : `${buyUnitOpt.label} (${buyUnitOpt.subLabel})`
-      : variant || product.variants?.[0] || 'ស្តង់ដារ';
+    const resolvedUnit = buyUnitOpt || getBuyUnitOptions(product)[0] || null;
+    const baseVar = variant || product.variants?.[0] || 'ស្តង់ដារ';
+    const multiplier = resolvedUnit?.multiplier || 1;
+    const unitPrice =
+      resolvedUnit?.unitPrice != null
+        ? Number(resolvedUnit.unitPrice)
+        : Number(product.price || 0);
+    const chosenVariant = formatCartVariant(baseVar, resolvedUnit);
 
     setCart((prev) => {
       const idx = prev.findIndex(
@@ -636,7 +767,11 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
       );
       if (idx >= 0) {
         const next = [...prev];
-        next[idx] = { ...next[idx], quantity: next[idx].quantity + qty };
+        next[idx] = {
+          ...next[idx],
+          quantity: next[idx].quantity + qty,
+          selected: true,
+        };
         return next;
       }
       return [
@@ -645,28 +780,91 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
           productId: product.id,
           title: product.title,
           variant: chosenVariant,
+          baseVariant: baseVar,
+          unitKey: resolvedUnit?.key || 'piece',
           price: unitPrice,
           unitMultiplier: multiplier,
           image: product.image,
           quantity: qty,
+          selected: true,
         },
       ];
     });
     showToast(
-      `បានបន្ថែម "${product.title}" (${buyUnitOpt ? buyUnitOpt.label : 'រាយ'}) ទៅក្នុងកន្ត្រក`
+      `បានបន្ថែម "${product.title}" (${resolvedUnit ? resolvedUnit.label : 'រាយ'} ×${qty}) ទៅក្នុងកន្ត្រក`
     );
   };
 
-  const updateCartQty = (productId, variant, delta) => {
+  const setCartItemQty = (productId, variant, nextQty) => {
+    const safeQty = Math.max(1, parseInt(nextQty, 10) || 1);
     setCart((prev) =>
-      prev
-        .map((item) =>
-          item.productId === productId && item.variant === variant
-            ? { ...item, quantity: item.quantity + delta }
-            : item
-        )
-        .filter((item) => item.quantity > 0)
+      prev.map((item) =>
+        item.productId === productId && item.variant === variant
+          ? { ...item, quantity: safeQty }
+          : item
+      )
     );
+  };
+
+  const toggleCartItemSelected = (productId, variant) => {
+    setCart((prev) =>
+      prev.map((item) =>
+        item.productId === productId && item.variant === variant
+          ? { ...item, selected: item.selected === false }
+          : item
+      )
+    );
+  };
+
+  const toggleAllCartSelected = () => {
+    const nextVal = !allCartSelected;
+    setCart((prev) => prev.map((item) => ({ ...item, selected: nextVal })));
+  };
+
+  const changeCartItemUnit = (item, nextUnitKey) => {
+    const prod = products.find((p) => p.id === item.productId);
+    if (!prod) return;
+    const opts = getBuyUnitOptions(prod);
+    const nextOpt = opts.find((o) => o.key === nextUnitKey);
+    if (!nextOpt) return;
+    const baseVar = item.baseVariant || prod.variants?.[0] || 'ស្តង់ដារ';
+    const nextVariant = formatCartVariant(baseVar, nextOpt);
+
+    setCart((prev) => {
+      const targetIdx = prev.findIndex(
+        (i) => i.productId === item.productId && i.variant === nextVariant
+      );
+      const currentKey = getCartItemKey(item);
+      if (targetIdx >= 0 && getCartItemKey(prev[targetIdx]) !== currentKey) {
+        return prev
+          .map((entry, idx) =>
+            idx === targetIdx
+              ? {
+                  ...entry,
+                  quantity: entry.quantity + item.quantity,
+                  selected: true,
+                }
+              : entry
+          )
+          .filter((entry) => getCartItemKey(entry) !== currentKey);
+      }
+      return prev.map((entry) =>
+        getCartItemKey(entry) === currentKey
+          ? {
+              ...entry,
+              variant: nextVariant,
+              baseVariant: baseVar,
+              unitKey: nextOpt.key,
+              price: nextOpt.unitPrice,
+              unitMultiplier: nextOpt.multiplier,
+            }
+          : entry
+      );
+    });
+  };
+
+  const removeSelectedCartItems = () => {
+    setCart((prev) => prev.filter((item) => item.selected === false));
   };
 
   const removeCartItem = (productId, variant) => {
@@ -679,6 +877,10 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
   const handlePlaceOrder = async (e) => {
     e.preventDefault();
     setCheckoutError('');
+    if (selectedCartItems.length === 0) {
+      setCheckoutError('សូមជ្រើសរើសទំនិញយ៉ាងហោចណាស់ ១ មុខក្នុងកន្ត្រក!');
+      return;
+    }
     if (!customerName.trim() || !customerPhone.trim() || !customerAddress.trim()) {
       setCheckoutError('សូមបំពេញឈ្មោះ លេខទូរស័ព្ទ និងអាសយដ្ឋានដឹកជញ្ជូនឱ្យបានគ្រប់គ្រាន់');
       return;
@@ -690,7 +892,8 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
       const orderKeyB64Url = await exportAesKeyB64Url(orderKey);
       const catalogKey = await importAesKeyB64Url(hashKeys.catalogKeyB64Url);
 
-      const invoiceItems = cart.map((c) => ({
+      const orderedKeys = selectedCartItems.map((c) => getCartItemKey(c));
+      const invoiceItems = selectedCartItems.map((c) => ({
         productId: c.productId,
         title: c.title,
         variant: c.variant,
@@ -747,7 +950,7 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
       // Re-encrypt updated stock/soldCount for ordered products
       const productUpdates = [];
       const qtyByProduct = {};
-      for (const c of cart) {
+      for (const c of selectedCartItems) {
         const retailUnits = c.quantity * (c.unitMultiplier || 1);
         qtyByProduct[c.productId] = (qtyByProduct[c.productId] || 0) + retailUnits;
       }
@@ -821,6 +1024,7 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
         ...orderBodyWithBank,
         bankInfo: needsPrepayment ? sellerBank : null,
         paymentProof: null,
+        orderedCartKeys: orderedKeys,
         pendingProductUpdates: needsPrepayment ? productUpdates : [],
       };
 
@@ -837,7 +1041,10 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
       setPaidCurrency('USD');
       setPlacedOrder(fullOrder);
       if (!needsPrepayment) {
-        setCart([]);
+        const keySet = new Set(orderedKeys);
+        setCart((prev) =>
+          prev.filter((item) => !keySet.has(getCartItemKey(item)))
+        );
         loadShopCatalog();
       }
       setCheckoutOpen(false);
@@ -927,7 +1134,14 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
       setViewingInvoiceOrder((prev) => (prev?.id === order.id ? updated : prev));
       setReceivedInvoiceOrder((prev) => (prev?.id === order.id ? updated : prev));
       if (order.pendingProductUpdates?.length > 0) {
-        setCart([]);
+        if (Array.isArray(order.orderedCartKeys) && order.orderedCartKeys.length > 0) {
+          const keySet = new Set(order.orderedCartKeys);
+          setCart((prev) =>
+            prev.filter((item) => !keySet.has(getCartItemKey(item)))
+          );
+        } else {
+          setCart([]);
+        }
         loadShopCatalog();
       }
       setSlipUrl('');
@@ -1565,31 +1779,15 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
                           </div>
                         )}
 
-                        <div className="mt-4 flex items-center justify-between">
+                        <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
                           <span className="text-xs font-bold text-stone-700">
                             ចំនួន ({currentOpt.label}):
                           </span>
-                          <div className="inline-flex items-center rounded-xl border border-stone-200 bg-stone-50">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setModalQty((q) => Math.max(1, q - 1))
-                              }
-                              className="p-2 cursor-pointer"
-                            >
-                              <Minus className="w-3.5 h-3.5" />
-                            </button>
-                            <span className="px-3 text-sm font-extrabold">
-                              {modalQty}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => setModalQty((q) => q + 1)}
-                              className="p-2 cursor-pointer"
-                            >
-                              <Plus className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
+                          <BulkQtyControl
+                            quantity={modalQty}
+                            onChange={(val) => setModalQty(val)}
+                            unitLabel={currentOpt.label}
+                          />
                         </div>
 
                         <div className="mt-6 grid grid-cols-2 gap-2.5">
@@ -1662,67 +1860,131 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
                   <p className="font-bold text-stone-600">កន្ត្រកទំនិញនៅទទេ</p>
                 </div>
               ) : (
-                cart.map((item) => (
-                  <div
-                    key={`${item.productId}-${item.variant}`}
-                    className="flex gap-3 p-3 rounded-2xl border border-stone-200 bg-white"
-                  >
-                    {item.image && (
-                      <img
-                        src={item.image}
-                        alt={item.title}
-                        className="w-16 h-16 rounded-xl object-cover shrink-0"
+                <>
+                  <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-stone-100/90 border border-stone-200 text-xs">
+                    <label className="inline-flex items-center gap-2 font-bold text-stone-800 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={allCartSelected}
+                        onChange={toggleAllCartSelected}
+                        className="w-4 h-4 rounded accent-[var(--brand-primary)] cursor-pointer"
                       />
+                      <span>
+                        ជ្រើសទាំងអស់ ({selectedCartItems.length}/{cart.length} មុខ)
+                      </span>
+                    </label>
+                    {selectedCartItems.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={removeSelectedCartItems}
+                        className="text-[11px] font-bold text-rose-600 hover:underline cursor-pointer"
+                      >
+                        លុបដែលជ្រើស
+                      </button>
                     )}
-                    <div className="flex-1 min-w-0">
-                      <div className="font-bold text-sm text-stone-900 line-clamp-1">
-                        {item.title}
-                      </div>
-                      <div className="text-xs text-stone-500">
-                        ជម្រើស: {item.variant}
-                      </div>
-                      <div className="mt-2 flex items-center justify-between">
-                        <span className="font-extrabold text-[var(--brand-primary)] text-sm">
-                          {formatUSD(item.price * item.quantity)}
-                        </span>
-                        <div className="flex items-center gap-1.5">
-                          <div className="inline-flex items-center rounded-lg border border-stone-200">
+                  </div>
+
+                  {cart.map((item) => {
+                    const isSelected = item.selected !== false;
+                    const prod = products.find((p) => p.id === item.productId);
+                    const buyOpts = prod ? getBuyUnitOptions(prod) : [];
+                    const currentUnitKey = inferCartUnitKey(item, buyOpts);
+                    const currentUnitObj = buyOpts.find(
+                      (o) => o.key === currentUnitKey
+                    );
+                    return (
+                      <div
+                        key={getCartItemKey(item)}
+                        className={`flex gap-2.5 p-3 rounded-2xl border transition ${
+                          isSelected
+                            ? 'border-[var(--brand-primary)]/40 bg-white shadow-xs'
+                            : 'border-stone-200 bg-stone-50/70 opacity-75'
+                        }`}
+                      >
+                        <div className="pt-1 shrink-0">
+                          <input
+                            type="checkbox"
+                            aria-label={`ជ្រើស ${item.title}`}
+                            checked={isSelected}
+                            onChange={() =>
+                              toggleCartItemSelected(item.productId, item.variant)
+                            }
+                            className="w-4 h-4 rounded accent-[var(--brand-primary)] cursor-pointer"
+                          />
+                        </div>
+
+                        {item.image && (
+                          <img
+                            src={item.image}
+                            alt={item.title}
+                            className="w-16 h-16 rounded-xl object-cover shrink-0"
+                          />
+                        )}
+
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-start justify-between gap-1">
+                            <div className="font-bold text-sm text-stone-900 line-clamp-1">
+                              {item.title}
+                            </div>
                             <button
                               type="button"
                               onClick={() =>
-                                updateCartQty(item.productId, item.variant, -1)
+                                removeCartItem(item.productId, item.variant)
                               }
-                              className="p-1.5 cursor-pointer"
+                              className="p-1 text-stone-400 hover:text-rose-600 cursor-pointer shrink-0"
                             >
-                              <Minus className="w-3 h-3" />
-                            </button>
-                            <span className="px-2 text-xs font-bold">
-                              {item.quantity}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                updateCartQty(item.productId, item.variant, 1)
-                              }
-                              className="p-1.5 cursor-pointer"
-                            >
-                              <Plus className="w-3 h-3" />
+                              <Trash2 className="w-3.5 h-3.5" />
                             </button>
                           </div>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              removeCartItem(item.productId, item.variant)
-                            }
-                            className="p-1.5 text-stone-400 hover:text-rose-600 cursor-pointer"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+
+                          <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                            {buyOpts.length > 0 ? (
+                              <select
+                                aria-label="ជ្រើសខ្នាតទិញ"
+                                value={currentUnitKey}
+                                onChange={(e) =>
+                                  changeCartItemUnit(item, e.target.value)
+                                }
+                                className="h-7 px-2 rounded-lg border border-stone-200 bg-stone-50 text-[11px] font-bold text-stone-700 cursor-pointer"
+                              >
+                                {buyOpts.map((opt) => (
+                                  <option key={opt.key} value={opt.key}>
+                                    {opt.label} ({opt.subLabel}) - {formatUSD(opt.unitPrice)}
+                                  </option>
+                                ))}
+                              </select>
+                            ) : (
+                              <span className="text-xs text-stone-500">
+                                ជម្រើស: {item.variant}
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                              <span className="font-extrabold text-[var(--brand-primary)] text-sm">
+                                {formatUSD(item.price * item.quantity)}
+                              </span>
+                              <span className="block text-[10px] text-stone-400 font-semibold">
+                                {formatUSD(item.price)} /{' '}
+                                {currentUnitObj?.label || 'ឯកតា'}
+                              </span>
+                            </div>
+
+                            <BulkQtyControl
+                              compact
+                              quantity={item.quantity}
+                              onChange={(val) =>
+                                setCartItemQty(item.productId, item.variant, val)
+                              }
+                              unitLabel={currentUnitObj?.label || ''}
+                            />
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  </div>
-                ))
+                    );
+                  })}
+                </>
               )}
             </div>
 
@@ -1730,7 +1992,7 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
               <div className="p-4 border-t border-stone-200 bg-stone-50 space-y-3">
                 <div className="flex items-baseline justify-between">
                   <span className="text-sm font-bold text-stone-700">
-                    សរុបទំនិញ:
+                    សរុបទំនិញបានជ្រើស ({selectedCartItems.length} មុខ):
                   </span>
                   <div className="text-right">
                     <div className="text-xl font-extrabold text-[var(--brand-primary)]">
@@ -1743,13 +2005,16 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
                 </div>
                 <button
                   type="button"
+                  disabled={selectedCartItems.length === 0}
                   onClick={() => {
                     setCartOpen(false);
                     setCheckoutOpen(true);
                   }}
-                  className="w-full py-3 rounded-2xl bg-gradient-to-r from-[var(--brand-primary)] to-[var(--brand-hover)] text-white font-extrabold text-sm shadow-md cursor-pointer"
+                  className="w-full py-3 rounded-2xl bg-gradient-to-r from-[var(--brand-primary)] to-[var(--brand-hover)] text-white font-extrabold text-sm shadow-md cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                 >
-                  បន្តទៅការកម្មង់ & ជ្រើស Delivery →
+                  {selectedCartItems.length === 0
+                    ? 'សូមធីកជ្រើសទំនិញយ៉ាងតិច ១ មុខ'
+                    : `បន្តទៅការកម្មង់ (${selectedCartItems.length} មុខ) →`}
                 </button>
               </div>
             )}
