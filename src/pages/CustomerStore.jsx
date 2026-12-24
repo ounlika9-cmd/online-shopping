@@ -1687,11 +1687,6 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
                         {product.brand}
                       </span>
                     )}
-                    {Number(product.discountPercent || 0) > 0 && (
-                      <span className="absolute top-2 right-2 px-2 py-0.5 rounded-full bg-gradient-to-r from-rose-600 to-red-500 text-white text-[10px] font-extrabold shadow">
-                        តម្លៃពិសេសបញ្ចុះ {Number(product.discountPercent)}%
-                      </span>
-                    )}
                     {product.stock <= 0 && (
                       <span className="absolute inset-0 bg-black/50 text-white font-extrabold text-sm flex items-center justify-center">
                         អស់ស្តុក
@@ -1767,6 +1762,15 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
                           <ShoppingCart className="w-4 h-4" />
                         </button>
                       </div>
+
+                      {Number(product.discountPercent || 0) > 0 && (
+                        <div className="mt-2.5 flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-gradient-to-r from-rose-600 to-red-500 text-white text-xs sm:text-sm font-extrabold shadow-xs text-center">
+                          <Tag className="w-3.5 h-3.5 shrink-0" />
+                          <span>
+                            តម្លៃពិសេសបញ្ចុះ {Number(product.discountPercent)}%
+                          </span>
+                        </div>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -1858,8 +1862,8 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
                       <>
                         <div className="mt-4 bg-[var(--brand-soft)] rounded-2xl p-3 border border-[var(--brand-soft-border)]">
                           {Number(activeProduct.discountPercent || 0) > 0 && (
-                            <div className="mb-1.5 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-rose-600 text-white text-[11px] font-extrabold shadow-xs">
-                              <Tag className="w-3 h-3" />
+                            <div className="mb-2 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-gradient-to-r from-rose-600 to-red-500 text-white text-xs sm:text-sm font-extrabold shadow-xs">
+                              <Tag className="w-3.5 h-3.5" />
                               <span>
                                 តម្លៃពិសេសបញ្ចុះ {Number(activeProduct.discountPercent)}%
                               </span>
