@@ -1387,9 +1387,13 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
             <button
               type="button"
               onClick={onNavigateHome}
-              className="cursor-pointer text-left"
+              className="cursor-pointer text-left flex-1 min-w-0"
             >
-              <KhmerLogo subtitle="ច្រកចូលឯកជនសម្រាប់អ្នកលក់" />
+              <KhmerLogo
+                title="ហាងខ្មែរ"
+                subtitle="ច្រកចូលឯកជនសម្រាប់អ្នកលក់"
+                forceAppLogo
+              />
             </button>
             <div className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-300 bg-emerald-950/60 px-3 py-1.5 rounded-full border border-emerald-700/50">
               <ShieldCheck className="w-4 h-4" />
@@ -1677,12 +1681,11 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
         className="no-print sticky top-0 z-30 text-white shadow-md border-b border-black/20"
       >
         <div className="max-w-7xl mx-auto px-3 sm:px-4 py-2.5 flex items-center justify-between gap-2 sm:gap-3">
-          <div className="flex items-center gap-2 flex-1 min-w-0 overflow-hidden">
+          <div className="flex items-center gap-2.5 flex-1 min-w-0 overflow-hidden">
             <KhmerLogo
-              title={shopProfile.name || session.slug}
-              subtitle={`ID: ${session.slug}`}
-              logoUrl={shopProfile.logo || ''}
-              logoPresetId={shopProfile.logoPresetId || ''}
+              title="ហាងខ្មែរ"
+              subtitle="ប្រព័ន្ធគ្រប់គ្រងហាងអនឡាញ"
+              forceAppLogo
             />
             <span
               className={`hidden md:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-bold border shrink-0 ${
@@ -1968,117 +1971,143 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
           </div>
         )}
 
-        {/* Compact Top Overview: Private Share Link + Quick Clickable KPI Pills */}
-        <section className="no-print grid grid-cols-1 lg:grid-cols-12 gap-3 items-stretch">
-          <div className="min-w-0 lg:col-span-5 bg-white rounded-2xl px-4 py-3 border border-orange-200/80 shadow-xs flex items-center justify-between gap-2 overflow-hidden">
-            <div className="flex items-center gap-2 flex-1 min-w-0">
-              <div className="w-8 h-8 rounded-xl bg-orange-50 text-[var(--brand-primary)] flex items-center justify-center shrink-0">
-                <Link2 className="w-4 h-4" />
+        {/* Shop Identity Card (Shop Logo + Shop Name + Private Buyer Link) */}
+        <section className="no-print bg-white rounded-2xl px-4 py-3.5 border border-[var(--brand-soft-border)] shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-3.5">
+          <div className="flex items-center gap-3 min-w-0">
+            <img
+              src={
+                shopProfile.logo ||
+                getAppLogo(shopProfile.logoPresetId)?.src ||
+                '/app-logo.png'
+              }
+              alt={shopProfile.name || session.slug}
+              className="w-12 h-12 rounded-2xl object-cover border border-stone-200 shadow-xs bg-white shrink-0"
+            />
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h1 className="font-extrabold text-base sm:text-lg text-stone-900 truncate">
+                  {shopProfile.name || session.slug}
+                </h1>
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[var(--brand-soft)] text-[var(--brand-primary)] border border-[var(--brand-soft-border)] shrink-0">
+                  ហាងរបស់អ្នក
+                </span>
               </div>
-              <div className="min-w-0">
-                <div className="text-[11px] font-bold text-stone-500">
-                  លីងហាងឯកជនសម្រាប់អតិថិជន
-                </div>
-                <div className="text-xs font-mono font-bold text-stone-800 truncate">
-                  {privateBuyerUrl}
-                </div>
+              <div className="text-xs text-stone-500 truncate mt-0.5">
+                ID: {session.slug}
+                {shopProfile.phone ? ` · ${shopProfile.phone}` : ''}
+                {shopProfile.tagline ? ` · ${shopProfile.tagline}` : ''}
               </div>
-            </div>
-            <div className="flex items-center gap-1.5 shrink-0">
-              <button
-                type="button"
-                onClick={handleCopyShopLink}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-orange-50 hover:bg-orange-100 border border-orange-200 text-[var(--brand-primary)] text-xs font-extrabold cursor-pointer"
-              >
-                {copiedShopLink ? (
-                  <>
-                    <Check className="w-3.5 h-3.5" /> ចម្លងរួច
-                  </>
-                ) : (
-                  <>
-                    <Copy className="w-3.5 h-3.5" /> ចម្លង
-                  </>
-                )}
-              </button>
-              <a
-                href={`https://t.me/share/url?url=${encodeURIComponent(
-                  privateBuyerUrl
-                )}&text=${encodeURIComponent(
-                  `សូមស្វាគមន៍មកកាន់ ${shopProfile.name}! ចុចលីងខាងក្រោមដើម្បីកម្មង់ទំនិញ៖`
-                )}`}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold"
-                title="ផ្ញើទៅ Telegram"
-              >
-                <Send className="w-3.5 h-3.5" />
-              </a>
             </div>
           </div>
 
-          <div className="lg:col-span-7 grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-            <button
-              type="button"
-              onClick={() => setActiveTab('invoices')}
-              className="bg-white hover:border-orange-300 rounded-2xl px-3.5 py-2.5 border border-stone-200 shadow-xs text-left transition cursor-pointer"
-            >
-              <div className="text-[11px] font-bold text-stone-500 flex items-center justify-between">
-                <span>វិក្កយបត្រ</span>
-                <FileText className="w-3.5 h-3.5 text-[var(--brand-primary)]" />
-              </div>
-              <div className="text-lg font-extrabold text-stone-900 mt-0.5">
-                {orders.length}
-              </div>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab('invoices')}
-              className={`rounded-2xl px-3.5 py-2.5 border shadow-xs text-left transition cursor-pointer ${
-                unreadCount > 0
-                  ? 'bg-orange-50 border-[var(--brand-primary)]'
-                  : 'bg-white border-stone-200 hover:border-orange-300'
-              }`}
-            >
-              <div className="text-[11px] font-bold text-stone-500 flex items-center justify-between">
-                <span>កម្មង់ថ្មី</span>
-                <BellRing
-                  className={`w-3.5 h-3.5 ${
-                    unreadCount > 0
-                      ? 'text-[var(--brand-primary)] animate-bell-ring'
-                      : 'text-stone-400'
-                  }`}
-                />
-              </div>
-              <div className="text-lg font-extrabold text-[var(--brand-primary)] mt-0.5">
-                {unreadCount}
-              </div>
-            </button>
-
-            <div className="bg-white rounded-2xl px-3.5 py-2.5 border border-stone-200 shadow-xs">
-              <div className="text-[11px] font-bold text-stone-500 flex items-center justify-between">
-                <span>ចំណូល</span>
-                <DollarSign className="w-3.5 h-3.5 text-emerald-600" />
-              </div>
-              <div className="text-lg font-extrabold text-emerald-600 mt-0.5">
-                {formatUSD(totalRevenue)}
-              </div>
+          <div className="flex items-center gap-2 bg-[var(--brand-soft)] border border-[var(--brand-soft-border)] rounded-xl px-3 py-2 min-w-0 lg:max-w-md w-full lg:w-auto">
+            <Link2 className="w-4 h-4 text-[var(--brand-primary)] shrink-0" />
+            <div className="text-xs font-mono font-bold text-stone-800 truncate flex-1 min-w-0">
+              {privateBuyerUrl}
             </div>
-
             <button
               type="button"
-              onClick={() => setActiveTab('delivery')}
-              className="bg-white hover:border-blue-300 rounded-2xl px-3.5 py-2.5 border border-stone-200 shadow-xs text-left transition cursor-pointer"
+              onClick={handleCopyShopLink}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white hover:bg-stone-50 border border-[var(--brand-soft-border)] text-[var(--brand-primary)] text-xs font-extrabold cursor-pointer shrink-0"
             >
-              <div className="text-[11px] font-bold text-stone-500 flex items-center justify-between">
-                <span>កំពុងដឹក</span>
-                <Truck className="w-3.5 h-3.5 text-blue-600" />
-              </div>
-              <div className="text-lg font-extrabold text-stone-900 mt-0.5">
-                {activeDeliveries}
-              </div>
+              {copiedShopLink ? (
+                <>
+                  <Check className="w-3.5 h-3.5" /> ចម្លងរួច
+                </>
+              ) : (
+                <>
+                  <Copy className="w-3.5 h-3.5" /> ចម្លង
+                </>
+              )}
             </button>
+            <a
+              href={`https://t.me/share/url?url=${encodeURIComponent(
+                privateBuyerUrl
+              )}&text=${encodeURIComponent(
+                `សូមស្វាគមន៍មកកាន់ ${shopProfile.name}! ចុចលីងខាងក្រោមដើម្បីកម្មង់ទំនិញ៖`
+              )}`}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center justify-center p-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white shrink-0"
+              title="ផ្ញើទៅ Telegram"
+            >
+              <Send className="w-3.5 h-3.5" />
+            </a>
+            <a
+              href={privateBuyerUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="sm:hidden inline-flex items-center justify-center p-1.5 rounded-lg bg-[var(--brand-primary)] text-white shrink-0"
+              title="បើកទំព័រទិញរបស់ហាង"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+            </a>
           </div>
+        </section>
+
+        {/* Clean 4-Card KPI Strip */}
+        <section className="no-print grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+          <button
+            type="button"
+            onClick={() => setActiveTab('invoices')}
+            className="bg-white hover:border-[var(--brand-soft-border)] rounded-2xl px-3.5 py-2.5 border border-stone-200 shadow-xs text-left transition cursor-pointer"
+          >
+            <div className="text-[11px] font-bold text-stone-500 flex items-center justify-between">
+              <span>វិក្កយបត្រ</span>
+              <FileText className="w-3.5 h-3.5 text-[var(--brand-primary)]" />
+            </div>
+            <div className="text-lg font-extrabold text-stone-900 mt-0.5">
+              {orders.length}
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('invoices')}
+            className={`rounded-2xl px-3.5 py-2.5 border shadow-xs text-left transition cursor-pointer ${
+              unreadCount > 0
+                ? 'bg-[var(--brand-soft)] border-[var(--brand-primary)]'
+                : 'bg-white border-stone-200 hover:border-[var(--brand-soft-border)]'
+            }`}
+          >
+            <div className="text-[11px] font-bold text-stone-500 flex items-center justify-between">
+              <span>កម្មង់ថ្មី</span>
+              <BellRing
+                className={`w-3.5 h-3.5 ${
+                  unreadCount > 0
+                    ? 'text-[var(--brand-primary)] animate-bell-ring'
+                    : 'text-stone-400'
+                }`}
+              />
+            </div>
+            <div className="text-lg font-extrabold text-[var(--brand-primary)] mt-0.5">
+              {unreadCount}
+            </div>
+          </button>
+
+          <div className="bg-white rounded-2xl px-3.5 py-2.5 border border-stone-200 shadow-xs">
+            <div className="text-[11px] font-bold text-stone-500 flex items-center justify-between">
+              <span>ចំណូល</span>
+              <DollarSign className="w-3.5 h-3.5 text-emerald-600" />
+            </div>
+            <div className="text-lg font-extrabold text-emerald-600 mt-0.5">
+              {formatUSD(totalRevenue)}
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('delivery')}
+            className="bg-white hover:border-blue-300 rounded-2xl px-3.5 py-2.5 border border-stone-200 shadow-xs text-left transition cursor-pointer"
+          >
+            <div className="text-[11px] font-bold text-stone-500 flex items-center justify-between">
+              <span>កំពុងដឹក</span>
+              <Truck className="w-3.5 h-3.5 text-blue-600" />
+            </div>
+            <div className="text-lg font-extrabold text-stone-900 mt-0.5">
+              {activeDeliveries}
+            </div>
+          </button>
         </section>
 
         {/* Clean 4-Tab Workspace Navigation */}
