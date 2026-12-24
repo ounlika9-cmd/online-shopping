@@ -3,7 +3,10 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import webpush from 'web-push';
+import { createRequire } from 'module';
+
+const require = createRequire(import.meta.url);
+const webpush = require('web-push');
 import { CATEGORIES, DELIVERY_METHODS, EXCHANGE_RATE } from './seed.js';
 import {
   createSession,
