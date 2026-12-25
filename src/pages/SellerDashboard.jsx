@@ -39,9 +39,11 @@ import {
   Crown,
   Tag,
   Calendar,
+  MessageCircle,
 } from 'lucide-react';
 import { KhmerLogo } from '../components/KhmerLogo';
 import { InvoiceView } from '../components/InvoiceView';
+import { OrderChatBox } from '../components/OrderChatBox';
 import {
   APP_THEMES,
   DEFAULT_DELIVERY_CONFIG,
@@ -353,6 +355,23 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
           paymentProof = await decryptJson(orderKey, ro.encryptedPaymentProof);
         }
 
+        const decryptedMessages = [];
+        for (const rm of ro.messages || []) {
+          try {
+            const msgBody = await decryptJson(orderKey, rm.encryptedData);
+            if (msgBody) {
+              decryptedMessages.push({
+                id: rm.id,
+                sender: rm.sender,
+                createdAt: rm.createdAt,
+                ...msgBody,
+              });
+            }
+          } catch {
+            // skip
+          }
+        }
+
         decryptedOrders.push({
           id: ro.id,
           shopId: ro.shopId,
@@ -371,6 +390,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
           },
           bankInfo,
           paymentProof,
+          messages: decryptedMessages,
         });
       } catch {
         // skip undecryptable order
@@ -455,7 +475,9 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
 
       for (const o of ordData.orders || []) {
         if (!o.sellerRead) {
-          seenUnreadIdsRef.current.add(`${o.id}:${o.paymentStatus || ''}`);
+          seenUnreadIdsRef.current.add(
+            `${o.id}:${o.paymentStatus || ''}:${(o.messages || []).length}`
+          );
         }
       }
 
@@ -533,6 +555,16 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
       }
     });
 
+    es.addEventListener('new-message', (e) => {
+      try {
+        const data = JSON.parse(e.data);
+        if (data.shopId !== sessionRef.current?.shopId) return;
+        handleReloadOrders(data.sender === 'customer');
+      } catch {
+        // ignore
+      }
+    });
+
     es.addEventListener('order-updated', (e) => {
       try {
         const data = JSON.parse(e.data);
@@ -565,7 +597,7 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
         const data = await res.json();
         let hasNewAlert = false;
         for (const o of data.orders || []) {
-          const sig = `${o.id}:${o.paymentStatus || ''}`;
+          const sig = `${o.id}:${o.paymentStatus || ''}:${(o.messages || []).length}`;
           if (!o.sellerRead && !seenUnreadIdsRef.current.has(sig)) {
             hasNewAlert = true;
             break;
@@ -1611,6 +1643,69 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
     }
   };
 
+  const handleSendSellerMessage = async (order, msgPayload) => {
+    if (!order || !session) return false;
+    const orderKey = await importAesKeyB64Url(order.orderKeyB64Url);
+    const plainMsg = {
+      type: msgPayload.type || 'text',
+      text: msgPayload.text || '',
+      image: msgPayload.image || '',
+      bankInfo: msgPayload.bankInfo || null,
+    };
+    const encryptedData = await encryptJson(orderKey, plainMsg);
+    const nextPayStatus =
+      msgPayload.type === 'bank_qr' &&
+      (!order.paymentStatus || order.paymentStatus === 'unpaid')
+        ? 'awaiting_payment'
+        : undefined;
+
+    const res = await fetch(
+      `/api/seller/orders/${encodeURIComponent(order.id)}/messages`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.sessionToken}`,
+        },
+        body: JSON.stringify({ encryptedData, paymentStatus: nextPayStatus }),
+      }
+    );
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data.error || 'មិនអាចផ្ញើសារបានទេ');
+    }
+
+    const addedMsg = {
+      id: data.message?.id || `local-${Date.now()}`,
+      sender: 'seller',
+      createdAt: data.message?.createdAt || new Date().toISOString(),
+      ...plainMsg,
+    };
+    setOrders((prev) =>
+      prev.map((o) =>
+        o.id === order.id
+          ? {
+              ...o,
+              paymentStatus: nextPayStatus || o.paymentStatus,
+              messages: [...(o.messages || []), addedMsg],
+            }
+          : o
+      )
+    );
+    return true;
+  };
+
+  const handleMarkPaidFromChat = async (orderId) => {
+    await handlePaymentStatusUpdate(orderId, 'paid');
+    const ord = orders.find((o) => o.id === orderId);
+    if (ord) {
+      await handleSendSellerMessage(ord, {
+        type: 'text',
+        text: '✓ ម្ចាស់ហាងបានបញ្ជាក់ថាបានទទួលប្រាក់រួចរាល់! សូមអរគុណច្រើន។',
+      });
+    }
+  };
+
   const handleSaveShopSettings = async (e) => {
     e.preventDefault();
     if (!session) return;
@@ -2592,13 +2687,21 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                           </span>
                         </div>
                         <div className="mt-1.5 flex items-center justify-between gap-2">
-                          <span
-                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${meta.color}`}
-                          >
-                            {meta.label}
-                          </span>
+                          <div className="flex items-center gap-1.5">
+                            <span
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${meta.color}`}
+                            >
+                              {meta.label}
+                            </span>
+                            {(ord.messages || []).length > 0 && (
+                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-stone-100 text-stone-700 text-[10px] font-bold">
+                                <MessageCircle className="w-2.5 h-2.5 text-[var(--brand-primary)]" />
+                                {ord.messages.length}
+                              </span>
+                            )}
+                          </div>
                           <span className="text-[11px] font-bold text-[var(--brand-primary)]">
-                            ចុចមើលអីវ៉ាន់ & វិក្កយបត្រ →
+                            ចុចមើល & ជជែក →
                           </span>
                         </div>
                       </button>
@@ -2717,24 +2820,19 @@ export function SellerDashboard({ initialMode = 'register', onNavigateHome }) {
                     )}
                   </div>
 
+                  <OrderChatBox
+                    role="seller"
+                    order={selectedOrder}
+                    sellerBankAccount={bankAccount}
+                    onSendMessage={(payload) =>
+                      handleSendSellerMessage(selectedOrder, payload)
+                    }
+                    onMarkPaid={handleMarkPaidFromChat}
+                  />
+
                   <InvoiceView
                     order={selectedOrder}
                     invoiceStyleId={shopProfile?.invoiceStyleId}
-                    actionSlot={
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSendSuccessOrder(null);
-                          setSendModalOpen(true);
-                        }}
-                        className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-[var(--brand-primary)] to-[var(--brand-hover)] hover:opacity-95 text-white text-sm font-extrabold transition cursor-pointer shadow-sm"
-                      >
-                        <Send className="w-4 h-4" />
-                        {selectedOrder.sentToCustomer
-                          ? 'ផ្ញើវិក្កយបត្រ & កុងធនាគារម្តងទៀត'
-                          : 'ផ្ញើវិក្កយបត្រ & កុងធនាគារទៅអតិថិជន'}
-                      </button>
-                    }
                   />
                 </>
               ) : (

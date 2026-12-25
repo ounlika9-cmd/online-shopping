@@ -29,9 +29,11 @@ import {
   Package,
   User,
   Tag,
+  MessageCircle,
 } from 'lucide-react';
 import { KhmerLogo } from '../components/KhmerLogo';
 import { InvoiceView } from '../components/InvoiceView';
+import { OrderChatBox } from '../components/OrderChatBox';
 import {
   CAMBODIA_PROVINCES,
   DEFAULT_DELIVERY_CONFIG,
@@ -493,6 +495,23 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
       paymentProof = await decryptJson(orderKey, rawOrder.encryptedPaymentProof);
     }
 
+    const decryptedMessages = [];
+    for (const rm of rawOrder.messages || []) {
+      try {
+        const msgBody = await decryptJson(orderKey, rm.encryptedData);
+        if (msgBody) {
+          decryptedMessages.push({
+            id: rm.id,
+            sender: rm.sender,
+            createdAt: rm.createdAt,
+            ...msgBody,
+          });
+        }
+      } catch {
+        // skip
+      }
+    }
+
     return {
       id: rawOrder.id,
       shopId: rawOrder.shopId,
@@ -507,6 +526,7 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
       delivery: { ...(body.delivery || {}), driverInfo },
       bankInfo,
       paymentProof,
+      messages: decryptedMessages,
     };
   };
 
@@ -661,20 +681,23 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
       }
     });
 
-    es.addEventListener('invoice-sent', async (e) => {
+    es.addEventListener('new-message', async (e) => {
       try {
-        const { shopId, orderId } = JSON.parse(e.data);
+        const { shopId, orderId, sender } = JSON.parse(e.data);
         if (shopId !== shopMeta.id) return;
         const entry = myOrderKeysRef.current.find((k) => k.orderId === orderId);
         if (!entry) return;
-        seenSentOrdersRef.current.add(orderId);
         const updatedList = await refreshMyOrders(myOrderKeysRef.current);
         const updated = updatedList.find((o) => o.id === orderId);
         if (updated) {
-          setReceivedInvoiceOrder(updated);
-          showToast(
-            `${shopProfile?.name || 'អ្នកលក់'} បានផ្ញើវិក្កយបត្រ ${updated.invoiceNumber} & កុងធនាគារមកហើយ!`
-          );
+          setViewingInvoiceOrder((prev) => (prev?.id === orderId ? updated : prev));
+          setPlacedOrder((prev) => (prev?.id === orderId ? updated : prev));
+          setReceivedInvoiceOrder((prev) => (prev?.id === orderId ? updated : prev));
+          if (sender === 'seller') {
+            showToast(
+              `💬 ${shopProfile?.name || 'ម្ចាស់ហាង'} បានផ្ញើសារថ្មីមកអ្នក!`
+            );
+          }
         }
       } catch {
         // ignore
@@ -687,17 +710,9 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
       try {
         const updatedList = await refreshMyOrders(myOrderKeysRef.current);
         for (const ord of updatedList) {
-          if (
-            ord.sentToCustomer &&
-            ord.paymentStatus === 'awaiting_payment' &&
-            !seenSentOrdersRef.current.has(ord.id)
-          ) {
-            seenSentOrdersRef.current.add(ord.id);
-            setReceivedInvoiceOrder(ord);
-            showToast(
-              `${shopProfile?.name || 'អ្នកលក់'} បានផ្ញើវិក្កយបត្រ ${ord.invoiceNumber} & កុងធនាគារមកហើយ!`
-            );
-          }
+          setViewingInvoiceOrder((prev) => (prev?.id === ord.id ? ord : prev));
+          setPlacedOrder((prev) => (prev?.id === ord.id ? ord : prev));
+          setReceivedInvoiceOrder((prev) => (prev?.id === ord.id ? ord : prev));
         }
       } catch {
         // ignore
@@ -1095,18 +1110,7 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
         productUpdates.push({ productId: prodId, encryptedData });
       }
 
-      const sellerBank = shopProfile?.publicBankAccount;
-      const hasSellerBank = Boolean(
-        sellerBank?.qrImage || sellerBank?.accountNumber
-      );
-      const needsPrepayment =
-        hasSellerBank && paymentMethod !== 'ទូទាត់ពេលទទួលឥវ៉ាន់ (COD)';
-
-      const orderBodyWithBank = needsPrepayment
-        ? { ...orderBody, bankInfo: sellerBank }
-        : orderBody;
-
-      const encryptedOrderFinal = await encryptJson(orderKey, orderBodyWithBank);
+      const encryptedOrderFinal = await encryptJson(orderKey, orderBody);
 
       const res = await fetch('/api/public/orders', {
         method: 'POST',
@@ -1115,8 +1119,7 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
           shopId: shopMeta.id,
           encryptedOrder: encryptedOrderFinal,
           encryptedOrderKeyForSeller,
-          productUpdates: needsPrepayment ? [] : productUpdates,
-          requiresPrepayment: needsPrepayment,
+          productUpdates,
           expectedTotalUsd: grandTotal,
         }),
       });
@@ -1133,13 +1136,13 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
         createdAt: data.order.createdAt,
         status: data.order.status,
         paymentStatus: data.order.paymentStatus,
-        sentToCustomer: needsPrepayment,
+        sentToCustomer: false,
         orderKeyB64Url,
-        ...orderBodyWithBank,
-        bankInfo: needsPrepayment ? sellerBank : null,
+        ...orderBody,
+        bankInfo: null,
         paymentProof: null,
+        messages: [],
         orderedCartKeys: orderedKeys,
-        pendingProductUpdates: needsPrepayment ? productUpdates : [],
       };
 
       const nextKeys = [
@@ -1154,13 +1157,11 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
       setPaidAmountInput('');
       setPaidCurrency('USD');
       setPlacedOrder(fullOrder);
-      if (!needsPrepayment) {
-        const keySet = new Set(orderedKeys);
-        setCart((prev) =>
-          prev.filter((item) => !keySet.has(getCartItemKey(item)))
-        );
-        loadShopCatalog();
-      }
+      const keySet = new Set(orderedKeys);
+      setCart((prev) =>
+        prev.filter((item) => !keySet.has(getCartItemKey(item)))
+      );
+      loadShopCatalog();
       setCheckoutOpen(false);
       setCartOpen(false);
       setDeliveryNote('');
@@ -1265,6 +1266,60 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
     } finally {
       setSubmittingProof(false);
     }
+  };
+
+  const handleSendBuyerMessage = async (order, msgPayload) => {
+    if (!order?.orderKeyB64Url) return false;
+    const orderKey = await importAesKeyB64Url(order.orderKeyB64Url);
+    const plainMsg = {
+      type: msgPayload.type || 'text',
+      text: msgPayload.text || '',
+      image: msgPayload.image || '',
+      amountUsd: msgPayload.amountUsd ?? null,
+      paidDisplay: msgPayload.paidDisplay || '',
+    };
+    const encryptedData = await encryptJson(orderKey, plainMsg);
+    const res = await fetch(
+      `/api/public/orders/${encodeURIComponent(order.id)}/messages`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          encryptedData,
+          isPaymentSlip: msgPayload.type === 'payment_slip',
+          paidAmountUsd: msgPayload.amountUsd ?? null,
+        }),
+      }
+    );
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data.error || 'មិនអាចផ្ញើសារបានទេ');
+    }
+
+    const addedMsg = {
+      id: data.message?.id || `local-${Date.now()}`,
+      sender: 'customer',
+      createdAt: data.message?.createdAt || new Date().toISOString(),
+      ...plainMsg,
+    };
+    const applyUpdate = (o) => ({
+      ...o,
+      paymentStatus:
+        msgPayload.type === 'payment_slip' ? 'proof_submitted' : o.paymentStatus,
+      messages: [...(o.messages || []), addedMsg],
+    });
+    setMyOrders((prev) => prev.map((o) => (o.id === order.id ? applyUpdate(o) : o)));
+    setPlacedOrder((prev) => (prev?.id === order.id ? applyUpdate(prev) : prev));
+    setViewingInvoiceOrder((prev) =>
+      prev?.id === order.id ? applyUpdate(prev) : prev
+    );
+    setReceivedInvoiceOrder((prev) =>
+      prev?.id === order.id ? applyUpdate(prev) : prev
+    );
+    if (msgPayload.type === 'payment_slip') {
+      showToast('✓ បានផ្ញើស្លីបបង់ប្រាក់ & លោតកណ្តឹងជូនម្ចាស់ហាងរួចរាល់!');
+    }
+    return true;
   };
 
   const renderPaymentProofBox = (order) => {
@@ -2480,43 +2535,21 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
         </div>
       )}
 
-      {/* Order Placed Modal (Immediately shows Seller KHQR & Slip Verification if prepaid) */}
+      {/* Order Placed Modal (Immediately notifies Seller & opens Chat + Payment) */}
       {placedOrder && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
           <div className="bg-white rounded-3xl max-w-2xl w-full p-5 sm:p-6 shadow-2xl space-y-4 my-6">
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-3">
-                <div
-                  className={`w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 ${
-                    placedOrder.bankInfo &&
-                    placedOrder.paymentStatus === 'awaiting_payment' &&
-                    !placedOrder.paymentProof
-                      ? 'bg-amber-100 text-amber-700'
-                      : 'bg-emerald-100 text-emerald-600'
-                  }`}
-                >
-                  {placedOrder.bankInfo &&
-                  placedOrder.paymentStatus === 'awaiting_payment' &&
-                  !placedOrder.paymentProof ? (
-                    <Landmark className="w-7 h-7" />
-                  ) : (
-                    <PackageCheck className="w-7 h-7" />
-                  )}
+                <div className="w-12 h-12 rounded-2xl bg-emerald-100 text-emerald-600 flex items-center justify-center shrink-0">
+                  <PackageCheck className="w-7 h-7" />
                 </div>
                 <div>
                   <h2 className="text-lg font-extrabold text-stone-900">
-                    {placedOrder.bankInfo &&
-                    placedOrder.paymentStatus === 'awaiting_payment' &&
-                    !placedOrder.paymentProof
-                      ? 'សូមស្កេន QR បាញ់ប្រាក់ & ផ្ញើស្លីបត្រឡប់មកវិញ!'
-                      : 'ការកម្មង់ទទួលបានជោគជ័យ!'}
+                    ការកម្មង់ត្រូវបានបញ្ជូនជូនអ្នកលក់ភ្លាមៗ!
                   </h2>
                   <p className="text-xs text-stone-600">
-                    {placedOrder.bankInfo &&
-                    placedOrder.paymentStatus === 'awaiting_payment' &&
-                    !placedOrder.paymentProof
-                      ? `សូមបាញ់ប្រាក់តាម QR របស់ ${shopProfile?.name} រួចបញ្ចូលចំនួនទឹកប្រាក់ និងស្លីបខាងក្រោមដើម្បីបញ្ជូនកណ្តឹងជូនអ្នកលក់!`
-                      : `វិក្កយបត្រ ${placedOrder.invoiceNumber} ត្រូវបានផ្ញើដោយអ៊ីនគ្រីបជូន ${shopProfile?.name} រួចរាល់!`}
+                    សារកម្មង់ ({placedOrder.invoiceNumber}) បានលោតជូន {shopProfile?.name} រួចរាល់ — អ្នកអាចជជែក និងបង់ប្រាក់ខាងក្រោម៖
                   </p>
                 </div>
               </div>
@@ -2528,12 +2561,14 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="max-h-[65vh] overflow-y-auto space-y-4">
-              {renderPaymentProofBox(placedOrder)}
-              <InvoiceView
+            <div className="max-h-[68vh] overflow-y-auto space-y-4">
+              <OrderChatBox
+                role="customer"
                 order={placedOrder}
-                compact
-                invoiceStyleId={shopProfile?.invoiceStyleId}
+                sellerBankAccount={shopProfile?.publicBankAccount}
+                onSendMessage={(payload) =>
+                  handleSendBuyerMessage(placedOrder, payload)
+                }
               />
             </div>
             <div className="flex justify-end">
@@ -2542,9 +2577,7 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
                 onClick={() => setPlacedOrder(null)}
                 className="px-5 py-2 rounded-xl bg-[var(--brand-primary)] text-white text-sm font-extrabold cursor-pointer"
               >
-                {placedOrder.bankInfo && !placedOrder.paymentProof
-                  ? 'រក្សាទុក & បិទសិន'
-                  : 'បន្តទិញទំនិញទៀត'}
+                បន្តទិញទំនិញទៀត
               </button>
             </div>
           </div>
@@ -2582,12 +2615,14 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
                   >
                     ← ត្រឡប់ទៅបញ្ជីការកម្មង់
                   </button>
-                  <InvoiceView
+                  <OrderChatBox
+                    role="customer"
                     order={viewingInvoiceOrder}
-                    compact
-                    invoiceStyleId={shopProfile?.invoiceStyleId}
+                    sellerBankAccount={shopProfile?.publicBankAccount}
+                    onSendMessage={(payload) =>
+                      handleSendBuyerMessage(viewingInvoiceOrder, payload)
+                    }
                   />
-                  {renderPaymentProofBox(viewingInvoiceOrder)}
                 </div>
               ) : myOrders.length === 0 ? (
                 <div className="py-12 text-center text-stone-500 text-sm">
@@ -2635,15 +2670,22 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
                           {formatUSD(ord.grandTotal)}
                         </strong>
                       </div>
-                      <div className="flex justify-end">
+                      <div className="flex items-center justify-between gap-2">
+                        {(ord.messages || []).length > 0 ? (
+                          <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[var(--brand-primary)]">
+                            <MessageCircle className="w-3.5 h-3.5" />
+                            មាន {ord.messages.length} សារជជែក
+                          </span>
+                        ) : (
+                          <span />
+                        )}
                         <button
                           type="button"
                           onClick={() => setViewingInvoiceOrder(ord)}
-                          className="text-xs font-bold px-3.5 py-1.5 rounded-xl bg-[var(--brand-soft)] text-[var(--brand-primary)] border border-[var(--brand-soft-border)] cursor-pointer"
+                          className="text-xs font-bold px-3.5 py-1.5 rounded-xl bg-[var(--brand-soft)] text-[var(--brand-primary)] border border-[var(--brand-soft-border)] cursor-pointer inline-flex items-center gap-1.5"
                         >
-                          {ord.sentToCustomer && ord.paymentStatus === 'awaiting_payment'
-                            ? 'មើលកុងធនាគារ & បាញ់ប្រាក់ →'
-                            : 'មើលវិក្កយបត្រ'}
+                          <MessageCircle className="w-3.5 h-3.5" />
+                          <span>ជជែក & បង់ប្រាក់ →</span>
                         </button>
                       </div>
                     </div>
@@ -2685,13 +2727,15 @@ export function CustomerStore({ shopSlug = '', invoiceIdParam = '', onNavigateHo
               </button>
             </div>
 
-            <div className="max-h-[60vh] overflow-y-auto space-y-4">
-              <InvoiceView
+            <div className="max-h-[65vh] overflow-y-auto space-y-4">
+              <OrderChatBox
+                role="customer"
                 order={receivedInvoiceOrder}
-                compact
-                invoiceStyleId={shopProfile?.invoiceStyleId}
+                sellerBankAccount={shopProfile?.publicBankAccount}
+                onSendMessage={(payload) =>
+                  handleSendBuyerMessage(receivedInvoiceOrder, payload)
+                }
               />
-              {renderPaymentProofBox(receivedInvoiceOrder)}
             </div>
 
             <div className="flex justify-end">

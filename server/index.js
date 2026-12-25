@@ -482,6 +482,49 @@ app.get('/api/public/shop/:slug', async (req, res) => {
   });
 });
 
+app.post('/api/seller/orders/:id/messages', requireSellerAuth, async (req, res) => {
+  const store = await loadStore();
+  const order = store.orders.find(
+    (o) => o.id === req.params.id && o.shopId === req.authShopId
+  );
+  if (!order) return res.status(404).json({ error: 'រកមិនឃើញវិក្កយបត្រទេ' });
+
+  const { encryptedData, paymentStatus } = req.body || {};
+  if (!encryptedData?.iv || !encryptedData?.ct) {
+    return res.status(400).json({ error: 'សារត្រូវតែអ៊ីនគ្រីបជាមុន' });
+  }
+
+  if (!Array.isArray(order.messages)) order.messages = [];
+  const msgEntry = {
+    id: `msg-${crypto.randomUUID()}`,
+    sender: 'seller',
+    encryptedData,
+    createdAt: new Date().toISOString(),
+  };
+  order.messages.push(msgEntry);
+  if (paymentStatus) {
+    order.paymentStatus = String(paymentStatus);
+  }
+  order.sellerRead = true;
+
+  await saveStore(store);
+  const unreadCount = store.orders.filter(
+    (o) => o.shopId === req.authShopId && !o.awaitingVerification && !o.sellerRead
+  ).length;
+  broadcastEvent('new-message', {
+    shopId: req.authShopId,
+    orderId: order.id,
+    sender: 'seller',
+    unreadCount,
+  });
+  broadcastEvent('order-updated', {
+    shopId: req.authShopId,
+    orderId: order.id,
+    unreadCount,
+  });
+  res.status(201).json({ ok: true, message: msgEntry, order });
+});
+
 app.post('/api/public/orders', async (req, res) => {
   const store = await loadStore();
   const {
@@ -489,7 +532,6 @@ app.post('/api/public/orders', async (req, res) => {
     encryptedOrder,
     encryptedOrderKeyForSeller,
     productUpdates = [],
-    requiresPrepayment = false,
     expectedTotalUsd = null,
   } = req.body || {};
 
@@ -501,8 +543,7 @@ app.post('/api/public/orders', async (req, res) => {
     return res.status(400).json({ error: 'ទិន្នន័យការកម្មង់ត្រូវតែអ៊ីនគ្រីបជាមុន' });
   }
 
-  const awaitingVerification = Boolean(requiresPrepayment);
-  if (!awaitingVerification && Array.isArray(productUpdates)) {
+  if (Array.isArray(productUpdates)) {
     for (const upd of productUpdates) {
       const prod = store.products.find(
         (p) => p.id === upd.productId && p.shopId === shop.id
@@ -523,40 +564,39 @@ app.post('/api/public/orders', async (req, res) => {
     invoiceNumber,
     createdAt: new Date().toISOString(),
     status: 'pending',
-    paymentStatus: awaitingVerification ? 'awaiting_payment' : 'unpaid',
-    awaitingVerification,
+    paymentStatus: 'unpaid',
+    awaitingVerification: false,
     expectedTotalUsd:
       expectedTotalUsd != null && !Number.isNaN(Number(expectedTotalUsd))
         ? Number(Number(expectedTotalUsd).toFixed(2))
         : null,
-    sellerRead: awaitingVerification,
-    sentToCustomer: awaitingVerification,
-    sentAt: awaitingVerification ? new Date().toISOString() : null,
+    sellerRead: false,
+    sentToCustomer: false,
+    sentAt: null,
     encryptedOrder,
     encryptedOrderKeyForSeller,
     encryptedBankPayload: null,
     encryptedDeliveryUpdate: null,
     encryptedPaymentProof: null,
+    messages: [],
   };
 
   store.orders.unshift(newOrder);
   await saveStore(store);
 
-  if (!awaitingVerification) {
-    const unreadCount = store.orders.filter(
-      (o) => o.shopId === shop.id && !o.awaitingVerification && !o.sellerRead
-    ).length;
-    broadcastEvent('new-order', { shopId: shop.id, orderId: newOrder.id, unreadCount });
-    if (Array.isArray(productUpdates) && productUpdates.length > 0) {
-      broadcastEvent('products-updated', { shopId: shop.id });
-    }
-    sendPushToShop(shop.id, {
-      title: '🔔 មានការកម្មង់ថ្មី! (COD)',
-      body: `វិក្កយបត្រ ${invoiceNumber} — ចុចដើម្បីមើលឈ្មោះអតិថិជន & ឥវ៉ាន់`,
-      url: '/',
-      tag: invoiceNumber,
-    });
+  const unreadCount = store.orders.filter(
+    (o) => o.shopId === shop.id && !o.awaitingVerification && !o.sellerRead
+  ).length;
+  broadcastEvent('new-order', { shopId: shop.id, orderId: newOrder.id, unreadCount });
+  if (Array.isArray(productUpdates) && productUpdates.length > 0) {
+    broadcastEvent('products-updated', { shopId: shop.id });
   }
+  sendPushToShop(shop.id, {
+    title: '🔔 មានអតិថិជនកម្មង់ថ្មី!',
+    body: `វិក្កយបត្រ ${invoiceNumber} — ចុចដើម្បីមើល & ជជែកជាមួយអតិថិជន`,
+    url: '/',
+    tag: invoiceNumber,
+  });
 
   res.status(201).json({ order: newOrder });
 });
@@ -579,8 +619,89 @@ app.get('/api/public/orders/:orderId', async (req, res) => {
       encryptedBankPayload: order.encryptedBankPayload,
       encryptedDeliveryUpdate: order.encryptedDeliveryUpdate,
       encryptedPaymentProof: order.encryptedPaymentProof,
+      messages: Array.isArray(order.messages) ? order.messages : [],
     },
   });
+});
+
+app.post('/api/public/orders/:orderId/messages', async (req, res) => {
+  const store = await loadStore();
+  const order = store.orders.find((o) => o.id === req.params.orderId);
+  if (!order) return res.status(404).json({ error: 'រកមិនឃើញការកម្មង់ទេ' });
+
+  const {
+    encryptedData,
+    isPaymentSlip = false,
+    paidAmountUsd = null,
+  } = req.body || {};
+
+  if (!encryptedData?.iv || !encryptedData?.ct) {
+    return res.status(400).json({ error: 'សារត្រូវតែអ៊ីនគ្រីបជាមុន' });
+  }
+
+  if (isPaymentSlip) {
+    if (order.expectedTotalUsd != null) {
+      const paidNum = Number(paidAmountUsd);
+      if (
+        paidAmountUsd == null ||
+        Number.isNaN(paidNum) ||
+        paidNum < order.expectedTotalUsd - 0.02
+      ) {
+        const expectedUsd = Number(order.expectedTotalUsd).toFixed(2);
+        const paidShow = Number.isNaN(paidNum) ? '0.00' : paidNum.toFixed(2);
+        return res.status(400).json({
+          error: `ចំនួនទឹកប្រាក់មិនត្រឹមត្រូវទេ! សរុបត្រូវបង់ $${expectedUsd} តែបានបញ្ចូល $${paidShow}`,
+        });
+      }
+      order.verifiedPaidUsd = Number(paidNum.toFixed(2));
+    }
+    order.paymentStatus = 'proof_submitted';
+    order.encryptedPaymentProof = encryptedData;
+  }
+
+  if (!Array.isArray(order.messages)) order.messages = [];
+  const msgEntry = {
+    id: `msg-${crypto.randomUUID()}`,
+    sender: 'customer',
+    encryptedData,
+    createdAt: new Date().toISOString(),
+  };
+  order.messages.push(msgEntry);
+  order.sellerRead = false;
+
+  await saveStore(store);
+  const unreadCount = store.orders.filter(
+    (o) => o.shopId === order.shopId && !o.awaitingVerification && !o.sellerRead
+  ).length;
+  broadcastEvent('new-message', {
+    shopId: order.shopId,
+    orderId: order.id,
+    sender: 'customer',
+    unreadCount,
+  });
+  if (isPaymentSlip) {
+    broadcastEvent('payment-submitted', {
+      shopId: order.shopId,
+      orderId: order.id,
+      unreadCount,
+    });
+  }
+  broadcastEvent('order-updated', {
+    shopId: order.shopId,
+    orderId: order.id,
+    unreadCount,
+  });
+
+  sendPushToShop(order.shopId, {
+    title: isPaymentSlip
+      ? '💳 អតិថិជនបានផ្ញើស្លីបបាញ់ប្រាក់!'
+      : '💬 មានសារថ្មីពីអតិថិជន!',
+    body: `${order.invoiceNumber} — ចុចដើម្បីមើលសារ & បន្តជជែក`,
+    url: '/',
+    tag: `${order.invoiceNumber}-msg`,
+  });
+
+  res.status(201).json({ ok: true, message: msgEntry, order });
 });
 
 app.post('/api/public/orders/:orderId/payment-proof', async (req, res) => {
